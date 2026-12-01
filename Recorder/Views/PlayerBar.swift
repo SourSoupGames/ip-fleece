@@ -7,6 +7,8 @@ struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
     @State private var scrubPosition: TimeInterval = 0
     @State private var isScrubbing = false
+    @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 60
 
     var body: some View {
         VStack(spacing: 8) {
@@ -85,6 +87,7 @@ struct PlayerBar: View {
                     .font(.body)
                 Text(title)
                     .font(.caption2)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 36)
             .foregroundStyle(isOn ? Color.red : Color.secondary)
@@ -102,7 +105,7 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.title2)
-                    .frame(width: 44, height: 44)
+                    .frame(width: skipSize, height: skipSize)
             }
             .accessibilityLabel("Previous")
             Button {
@@ -110,7 +113,7 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title)
-                    .frame(width: 60, height: 60)
+                    .frame(width: playSize, height: playSize)
                     .background(.quaternary, in: Circle())
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
@@ -119,7 +122,7 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.title2)
-                    .frame(width: 44, height: 44)
+                    .frame(width: skipSize, height: skipSize)
             }
             .accessibilityLabel("Next")
         }

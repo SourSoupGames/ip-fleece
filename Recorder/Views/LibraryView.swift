@@ -106,6 +106,9 @@ struct LibraryView: View {
             .onChange(of: isRenameFocused) { _, focused in
                 if !focused { finishRename() }
             }
+            .onChange(of: sortOrder, initial: true) {
+                store.loadsAllMetadata = sortOrder == .duration
+            }
         }
     }
 
@@ -308,6 +311,9 @@ struct LibraryView: View {
                          isCurrent: isCurrent, isPlaying: isCurrent && player.isPlaying)
         }
         .buttonStyle(.plain)
+        .task(id: recording.metadataKey) {
+            store.requestMetadata(recording)
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 moveToRecentlyDeleted(recording)

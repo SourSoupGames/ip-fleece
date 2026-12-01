@@ -49,7 +49,11 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] Picking On My iPhone → Recorder itself as the folder just stays on local storage.
 
 ## Phase 6 — Final
-- [ ] The waveform scrolls smoothly, and the battery drain while recording is reasonable.
+- [ ] The waveform scrolls smoothly, and the battery drain while recording is reasonable. *(The waveform arrives with the Fleece redesign.)*
+- [ ] VoiceOver reads every control on Record, Library, the player bar and Recently Deleted, including each row's duration and size and the input level.
+- [ ] At the largest accessibility text size, rows stack the duration under the title and nothing is cut off or unreachable.
+- [ ] Recently Deleted shows its count and total size. Empty asks first, then removes everything that was listed.
+- [ ] Sorting by duration fills in every duration; other sorts load durations as rows scroll into view.
 - [ ] A library of 200+ files scrolls smoothly.
 - [ ] With the app idle (not recording or playing), there is no background activity or battery use.
 - [ ] A full re-run of phases 2–5.

@@ -7,9 +7,14 @@ struct RecordingRow: View {
     let showDates: Bool
     let isCurrent: Bool
     let isPlaying: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        // At accessibility text sizes the duration capsule goes under the title instead of squeezing it.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
             VStack(alignment: .leading, spacing: 3) {
                 if showDates, let secondary = recording.secondaryText() {
                     Text(secondary)
@@ -27,8 +32,10 @@ struct RecordingRow: View {
                         .foregroundStyle(.orange)
                 }
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+            }
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                 HStack(spacing: 5) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         .font(.caption2)
@@ -45,12 +52,33 @@ struct RecordingRow: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityHidden(true)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(isCurrent ? "Renames the recording" : "Plays the recording")
+        .accessibilityValue(spokenDetails)
+        .accessibilityHint(hint)
+    }
+
+    /// "Playing, 3 minutes, 12 seconds, 4.5 MB" rather than the capsule's "03:12".
+    private var spokenDetails: String {
+        var parts: [String] = []
+        if isCurrent { parts.append(isPlaying ? "Playing" : "Paused") }
+        switch recording.metadata {
+        case .loaded(let duration):
+            parts.append(Duration.seconds(duration.rounded(.down))
+                .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+        case .loading:
+            parts.append("Duration loading")
+        case .failed:
+            break
+        }
+        if recording.fileSize > 0 {
+            parts.append(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
+        }
+        return parts.joined(separator: ", ")
     }
 
     @ViewBuilder
@@ -70,6 +98,15 @@ struct RecordingRow: View {
             Label("Downloading…", systemImage: "icloud.and.arrow.down")
                 .font(.caption)
                 .foregroundStyle(.blue)
+        }
+    }
+
+    private var hint: String {
+        if isCurrent { return "Renames the recording" }
+        switch recording.availability {
+        case .inCloud: return "Downloads the recording from iCloud, then plays it"
+        case .downloading: return "Downloading from iCloud"
+        case .local, .pendingTransfer: return "Plays the recording"
         }
     }
 

@@ -361,7 +361,17 @@ final class RecordingStore {
     @ObservationIgnored private var ids: [String: UUID] = [:]
     @ObservationIgnored private var metadataCache: [MetadataKey: Recording.Metadata] = [:]
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
+    /// Rows waiting for their duration. Served newest-request first, so the rows on screen after a fast
+    /// scroll load before the ones scrolled past.
+    @ObservationIgnored private var metadataQueue: [(key: MetadataKey, url: URL)] = []
+    @ObservationIgnored private var queuedKeys: Set<MetadataKey> = []
+    /// Sorting by duration needs every duration, not just the visible rows'.
+    @ObservationIgnored var loadsAllMetadata = false {
+        didSet { if loadsAllMetadata { requestAllMetadata() } }
+    }
     @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var isTransferring = false
+    @ObservationIgnored private var transferRequested = false
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private let log = Logger(subsystem: "com.lukehaney.recorder", category: "store")
 
@@ -424,7 +434,9 @@ final class RecordingStore {
         } while refreshRequested
         isRefreshing = false
         hasLoaded = true
-        loadMissingMetadata()
+        if loadsAllMetadata {
+            requestAllMetadata()
+        }
     }
 
     /// The active folder plus local takes waiting to transfer (SPEC §1). When the active folder is
@@ -477,19 +489,19 @@ final class RecordingStore {
     }
 
     func sorted(_ order: LibrarySortOrder) -> [Recording] {
-        let collator: (Recording, Recording) -> Bool = { lhs, rhs in
-            let left = lhs.displayTitle(), right = rhs.displayTitle()
-            let result = left.localizedStandardCompare(right)
-            if result == .orderedSame { return lhs.date > rhs.date }
-            return result == .orderedAscending
-        }
         switch order {
         case .newest:
             return recordings.sorted { $0.date != $1.date ? $0.date > $1.date : ($0.suffix ?? 1) > ($1.suffix ?? 1) }
         case .oldest:
             return recordings.sorted { $0.date != $1.date ? $0.date < $1.date : ($0.suffix ?? 1) < ($1.suffix ?? 1) }
         case .name:
-            return recordings.sorted(by: collator)
+            // Titles are formatted once each, not once per comparison.
+            return recordings.map { ($0, $0.displayTitle()) }
+                .sorted { lhs, rhs in
+                    let result = lhs.1.localizedStandardCompare(rhs.1)
+                    return result == .orderedSame ? lhs.0.date > rhs.0.date : result == .orderedAscending
+                }
+                .map(\.0)
         case .duration:
             return recordings.sorted {
                 let left = $0.metadata.duration ?? -1, right = $1.metadata.duration ?? -1
@@ -502,23 +514,31 @@ final class RecordingStore {
 
     // MARK: - Metadata
 
-    /// Loads durations for rows without a cached value, one at a time, off the main thread.
-    private func loadMissingMetadata() {
-        let pending = recordings
-            .filter { $0.availability.isOnDevice && metadataCache[$0.metadataKey] == nil }
-            .map { ($0.metadataKey, $0.url) }
-        guard !pending.isEmpty else { return }
-        metadataTask?.cancel()
+    /// Asks for one row's duration, from the row's `.task` when it appears. Loaded lazily, one at a
+    /// time, off the main thread, and cached by path, modification date and size.
+    func requestMetadata(_ recording: Recording) {
+        let key = recording.metadataKey
+        guard recording.availability.isOnDevice, metadataCache[key] == nil, !queuedKeys.contains(key) else { return }
+        queuedKeys.insert(key)
+        metadataQueue.append((key, recording.url))
+        guard metadataTask == nil else { return }
         metadataTask = Task { [weak self] in
-            for (key, url) in pending {
-                if Task.isCancelled { return }
-                let result = await RecordingStore.loadMetadata(url)
+            while let next = self?.metadataQueue.popLast() {
+                let result = await RecordingStore.loadMetadata(next.url)
                 guard let self else { return }
-                self.metadataCache[key] = result
-                for index in self.recordings.indices where self.recordings[index].metadataKey == key {
+                self.metadataCache[next.key] = result
+                self.queuedKeys.remove(next.key)
+                for index in self.recordings.indices where self.recordings[index].metadataKey == next.key {
                     self.recordings[index].metadata = result
                 }
             }
+            self?.metadataTask = nil
+        }
+    }
+
+    private func requestAllMetadata() {
+        for recording in recordings {
+            requestMetadata(recording)
         }
     }
 
@@ -570,7 +590,22 @@ final class RecordingStore {
     // MARK: - Transfers and downloads (SPEC §5, §6)
 
     /// Moves waiting takes to the external folder, then follows each moved file with the player.
+    /// Overlapping calls are coalesced into one more pass, so no extra task sits blocked on the
+    /// transfer lock during a long copy.
     func retryTransfers() async {
+        if isTransferring {
+            transferRequested = true
+            return
+        }
+        isTransferring = true
+        repeat {
+            transferRequested = false
+            await transferOnce()
+        } while transferRequested
+        isTransferring = false
+    }
+
+    private func transferOnce() async {
         guard let folder = externalFolder, let recovery else { return }
         let report = await Task.detached(priority: .utility) { recovery.transferPending(to: folder) }.value
         for moved in report.moved {

@@ -7,6 +7,7 @@ struct RecentlyDeletedView: View {
     @State private var selection = Set<DeletedRecording.ID>()
     @State private var editMode: EditMode = .inactive
     @State private var confirmingDelete = false
+    @State private var confirmingEmpty = false
     @State private var message: String?
     @State private var isWorking = false
 
@@ -16,6 +17,11 @@ struct RecentlyDeletedView: View {
                 ForEach(store.deleted) { item in
                     DeletedRow(item: item)
                         .tag(item.id)
+                }
+            } header: {
+                if !store.deleted.isEmpty {
+                    Text(summary)
+                        .textCase(nil)
                 }
             } footer: {
                 Text("Recordings stay here until you delete them. They aren't shown in the Files app. Select recordings to restore them or delete them permanently.")
@@ -47,6 +53,8 @@ struct RecentlyDeletedView: View {
         .safeAreaInset(edge: .bottom) {
             if editMode.isEditing {
                 actionBar
+            } else if !store.deleted.isEmpty {
+                emptyBar
             }
         }
         .confirmationDialog(confirmTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -56,6 +64,16 @@ struct RecentlyDeletedView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can't be undone.")
+        }
+        .confirmationDialog(emptyTitle, isPresented: $confirmingEmpty, titleVisibility: .visible) {
+            Button("Delete All", role: .destructive) {
+                // Only what was listed when the user confirmed, never anything that appears afterwards.
+                let all = Set(store.deleted.map(\.id))
+                run { await store.deletePermanently(all) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This frees \(totalSizeText) and can't be undone.")
         }
         .alert("Recorder", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -90,6 +108,39 @@ struct RecentlyDeletedView: View {
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    private var emptyBar: some View {
+        HStack {
+            Text(summary)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Empty", role: .destructive) {
+                confirmingEmpty = true
+            }
+            .tint(.red)
+            .disabled(isWorking)
+            .accessibilityLabel("Empty Recently Deleted")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private var totalSizeText: String {
+        ByteCountFormatter.string(fromByteCount: store.deleted.reduce(0) { $0 + $1.file.size }, countStyle: .file)
+    }
+
+    private var summary: String {
+        let count = store.deleted.count
+        return "\(count) recording\(count == 1 ? "" : "s") · \(totalSizeText)"
+    }
+
+    private var emptyTitle: String {
+        let count = store.deleted.count
+        return count == 1 ? "Permanently delete 1 recording?" : "Permanently delete all \(count) recordings?"
     }
 
     private var confirmTitle: String {

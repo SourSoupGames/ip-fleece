@@ -382,6 +382,9 @@ final class RecoveryStore: @unchecked Sendable {
                 }
                 do {
                     let destination = try transfer(local, to: folder)
+                    // The user may have returned to local storage during the copy: then the local file
+                    // stays, and the copy in the folder is a harmless extra.
+                    guard try pendingItems().contains(item) else { continue }
                     try FileCoordination.remove(local)
                     unregisterLogging(item.workingFileName)
                     report.moved.append(.init(localName: name, destination: destination))

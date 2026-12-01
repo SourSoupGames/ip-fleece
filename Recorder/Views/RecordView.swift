@@ -9,6 +9,7 @@ struct RecordView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("showAudioDebug") private var showDebug = false
     @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 68
+    @ScaledMetric(relativeTo: .title2) private var pauseButtonSize: CGFloat = 56
 
     /// Meters poll only while a take is active, the view is on screen and the app is in the foreground.
     private var metersShouldRun: Bool {
@@ -189,7 +190,7 @@ struct RecordView: View {
         } label: {
             Image(systemName: canPause ? "pause.fill" : "play.fill")
                 .font(.title2)
-                .frame(width: 56, height: 56)
+                .frame(width: pauseButtonSize, height: pauseButtonSize)
                 .background(.quaternary, in: Circle())
         }
         .buttonStyle(.plain)
@@ -274,6 +275,7 @@ private struct RecordButton: View {
 
 private struct LevelMeterView: View {
     let levels: [ChannelLevel]
+    @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 14
 
     var body: some View {
         VStack(spacing: 10) {
@@ -282,7 +284,7 @@ private struct LevelMeterView: View {
                     Text(label(for: index))
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
-                        .frame(width: 14)
+                        .frame(width: labelWidth)
                     MeterBar(level: level)
                         .frame(height: 10)
                 }
@@ -290,6 +292,19 @@ private struct LevelMeterView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Input level")
+        .accessibilityValue(spokenLevels)
+    }
+
+    /// "Left 60 percent, right 58 percent, clipping". Read on demand; not announced as it changes.
+    private var spokenLevels: String {
+        var parts = levels.enumerated().map { index, level in
+            let name = levels.count >= 2 ? (index == 0 ? "Left" : index == 1 ? "Right" : "Channel \(index + 1)") : "Mono"
+            return "\(name) \(Int((level.average * 100).rounded())) percent"
+        }
+        if levels.contains(where: { $0.hold >= 0.98 }) {
+            parts.append("clipping")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func label(for index: Int) -> String {
@@ -326,6 +341,7 @@ private struct MeterBar: View {
 private struct DebugReadout: View {
     let route: RouteInfo?
     let recorderChannels: Int?
+    @ScaledMetric(relativeTo: .caption) private var nameWidth: CGFloat = 104
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -364,7 +380,7 @@ private struct DebugReadout: View {
         HStack(alignment: .firstTextBaseline) {
             Text(name)
                 .foregroundStyle(.secondary)
-                .frame(width: 104, alignment: .leading)
+                .frame(width: nameWidth, alignment: .leading)
             Text(value)
                 .textSelection(.enabled)
         }
