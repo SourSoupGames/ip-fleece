@@ -89,6 +89,8 @@ final class RecorderEngine {
     /// False until launch recovery has run, so a new take never races the recovery scan.
     private(set) var isReady = false
     private(set) var needsRecoveryCount = 0
+    /// The most recently saved file; the library refreshes when it changes.
+    private(set) var lastSavedURL: URL?
 
     @ObservationIgnored private let session: AudioSessionManager
     @ObservationIgnored private let recovery: RecoveryStore
@@ -329,6 +331,7 @@ final class RecorderEngine {
         switch outcome {
         case .saved(let url):
             statusMessage = prefix + "Saved “\(url.lastPathComponent)”."
+            lastSavedURL = url
             state = .idle
         case .keptForRecovery:
             needsRecoveryCount += 1

@@ -29,6 +29,7 @@ struct RouteInfo: Equatable {
 enum AudioSessionError: LocalizedError {
     case noUsableInput
     case noInputChannels
+    case recordingInProgress
 
     var errorDescription: String? {
         switch self {
@@ -36,16 +37,48 @@ enum AudioSessionError: LocalizedError {
             return "No usable microphone was found. Bluetooth headset microphones aren't used for recording."
         case .noInputChannels:
             return "The audio input reported no channels."
+        case .recordingInProgress:
+            return "Can't play while recording. Stop the recording first."
         }
     }
 }
 
+/// Who currently holds the session. Recording and playback are mutually exclusive (SPEC §7).
+enum AudioSessionOwner: Equatable {
+    case none
+    case recorder
+    case playback
+}
+
 /// Owns the shared `AVAudioSession` (SPEC §7). Idle means inactive; recording configures and activates
-/// it at the moment a take starts.
+/// it at the moment a take starts, playback when a track starts.
+///
+/// Exclusivity lives here: starting a recording first tells playback to stop (`willStartRecording`),
+/// and playback can't activate while the recorder owns the session, which it does from activation
+/// until its `deactivate()`, so including while paused, interrupted and finalising.
 @MainActor
 final class AudioSessionManager {
     private let session = AVAudioSession.sharedInstance()
     private let log = Logger(subsystem: "com.lukehaney.recorder", category: "session")
+
+    private(set) var owner: AudioSessionOwner = .none
+    /// Set by the playback engine at the app root; stops and releases any player.
+    var willStartRecording: (() -> Void)?
+
+    /// `.playback`, mode `.default`, no speaker override, so wired, Bluetooth and AirPlay all work.
+    func activateForPlayback() throws {
+        guard owner != .recorder else { throw AudioSessionError.recordingInProgress }
+        try session.setCategory(.playback, mode: .default, options: [])
+        try session.setActive(true)
+        owner = .playback
+    }
+
+    /// Deactivates only if playback still owns the session, so a late playback stop can never
+    /// deactivate a recording.
+    func deactivatePlayback() {
+        guard owner == .playback else { return }
+        deactivate()
+    }
 
     /// Input port types we record from, best first. Bluetooth HFP/LE is deliberately absent, and the
     /// category options don't include `.allowBluetooth`, so a headset mic is never offered.
@@ -54,6 +87,10 @@ final class AudioSessionManager {
     /// Configures `.playAndRecord`, picks the input, requests stereo on the built-in mic, activates and
     /// returns the route that was actually delivered.
     func activateForRecording(interfaceOrientation: UIInterfaceOrientation) throws -> RouteInfo {
+        // Playback stops (and deactivates, as owner) before the recorder claims the session. On any
+        // failure below, RecorderEngine calls deactivate(), which releases ownership.
+        willStartRecording?()
+        owner = .recorder
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
 
         let inputs = session.availableInputs ?? []
@@ -131,6 +168,7 @@ final class AudioSessionManager {
     }
 
     func deactivate() {
+        owner = .none
         do {
             try session.setActive(false, options: .notifyOthersOnDeactivation)
         } catch {

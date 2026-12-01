@@ -30,10 +30,10 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 
 ### Library
 - Lists the audio files in the active storage folder, plus any local recordings that are pending transfer or recovery (clearly marked).
-- Each row shows the display name, duration and size, with the date as secondary text when "Show dates" is on. Unnamed recordings always show their date as the title.
+- Each row shows the display name, duration and size, with the date as secondary text when "Show dates" is on. Unnamed recordings always show their date as the title. Dates show to the minute on a 24-hour clock in every locale.
 - Tapping a row plays it. Tapping the currently playing row toggles play/pause. Rename, share and delete are in a context menu or swipe actions. A second tap never triggers rename.
 - Sort options: date (newest/oldest), name, duration, size. The default is newest first.
-- Delete needs confirmation and deletes the actual file. Never delete an active recording or a recovery file through an ordinary library action.
+- Delete moves the file into **Recently Deleted** (no confirmation, because it can be undone). A toolbar button at the top right of the Library opens it. There the user selects recordings, then restores them or deletes them permanently; permanent deletion needs a confirmation. Recently Deleted is never emptied automatically. Never delete an active recording or a recovery file through an ordinary library action.
 - Pull to refresh, plus automatic refresh on returning to the foreground and after record, rename, delete and transfer.
 - Files the user copies into the folder with the Files app appear after a refresh. That is the only "import" route in v1.
 - A toolbar menu shows the current storage location, lets the user choose a folder, and offers a return to local storage.
@@ -113,6 +113,10 @@ Display examples, for `2026-12-01 09-26-00 - Honeycombs.m4a`: the title is "Hone
 - List the regular audio files there (`.m4a`, `.wav`, `.mp3`, `.aif`, `.aiff`, `.caf`). Ignore directories and internal files. A corrupt or unreadable file is a per-row error, never a library-wide failure.
 - Load duration and size asynchronously, cached by URL plus modification date and size.
 - Entries keep a stable identity for the session. An internal rename updates the player and queue references.
+
+### Recently Deleted
+- `Library/Application Support/Recorder/Recently Deleted/`, not visible in Files. Each deleted file sits in its own UUID-named folder under its original filename, so names never collide and the date and title survive.
+- Restoring uses the original name if it's free, otherwise the next free ` (n)`. It never overwrites.
 
 ### External folder (phase 5)
 - The user picks one folder (for example iCloud Drive/Recordings) with `UIDocumentPickerViewController(forOpeningContentTypes: [.folder])`.
@@ -194,4 +198,5 @@ In-app file import, transcription and AI, editing or trimming, multitrack record
 | No in-app import | Copying files into the folder with the Files app is enough. |
 | Stereo in v1 | Music use. The actual route is verified, with a mono fallback. |
 | Public repo | Free macOS runner minutes. No secrets in the repo. |
+| Recently Deleted instead of a confirmed direct delete | Audio is irreplaceable. A two-step delete (select, delete, confirm) in a separate screen, with restore, is safer than one confirmation. Nothing is purged automatically. |
 | `AVAudioPlayer` + own queue | Simplest option that meets the requirements. Use `AVQueuePlayer` or `AVAudioEngine` only if this demonstrably fails. |

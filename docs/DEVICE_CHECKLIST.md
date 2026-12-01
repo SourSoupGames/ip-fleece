@@ -22,7 +22,7 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] Rows show the title or date, the duration and the size. The "Show dates" toggle works for named and unnamed recordings.
 - [ ] Rename keeps the date and extension. Clearing the title reverts to the date-only name. A duplicate name gets ` (2)`.
 - [ ] Every sort option works. Files copied in or out with the Files app appear after a refresh.
-- [ ] Play, pause and scrub work. Share works. Delete asks first, then actually removes the file.
+- [ ] Play, pause and scrub work. Share works. Delete moves the file to Recently Deleted; restoring brings it back under its name; permanent delete (select, Delete, confirm) actually removes the file.
 - [ ] You can't play while recording. Switching tabs never stops either.
 
 ## Phase 4 — Continuous listening

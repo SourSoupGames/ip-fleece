@@ -83,6 +83,104 @@ enum RecordingFilename {
         filename.lowercased().hasSuffix("." + workingExtension)
     }
 
+    // MARK: - Titles and renaming
+
+    /// Longest title, in characters (grapheme clusters).
+    static let maxTitleLength = 120
+    /// Keeps the whole filename well inside the 255-byte limit even for multi-byte titles.
+    static let maxTitleUTF8Bytes = 200
+    private static let forbiddenTitleCharacters: Set<Character> = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
+
+    /// Cleans a user-typed title (SPEC §4). Strips path separators and other reserved characters,
+    /// control characters and line breaks, leading whitespace and trailing whitespace or dots, then caps
+    /// the length. Returns nil when nothing usable is left, meaning "date-only name".
+    static func sanitizedTitle(_ raw: String) -> String? {
+        // Remove control and line/paragraph separators at the scalar level. Format characters (Cf) such
+        // as the zero-width joiner are kept, so emoji sequences survive.
+        let scalars = raw.unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator: return false
+            default: return true
+            }
+        }
+        var title = String(String.UnicodeScalarView(scalars))
+        title.removeAll { forbiddenTitleCharacters.contains($0) }
+        title = trimmed(title)
+
+        if title.count > maxTitleLength {
+            title = trimmed(String(title.prefix(maxTitleLength)))
+        }
+        while title.utf8.count > maxTitleUTF8Bytes {
+            title.removeLast()
+            title = trimmed(title)
+        }
+        return title.isEmpty ? nil : title
+    }
+
+    private static func trimmed(_ text: String) -> String {
+        var result = Substring(text)
+        while let first = result.first, first.isWhitespace {
+            result.removeFirst()
+        }
+        while let last = result.last, last.isWhitespace || last == "." {
+            result.removeLast()
+        }
+        return String(result)
+    }
+
+    /// The filename after renaming `filename` to `newTitle` (SPEC §4). Keeps the date, the existing
+    /// ` (n)` suffix and the extension; an empty title gives the date-only name. A non-canonical file
+    /// becomes canonical using `fallbackDate`. If the result collides with another name in
+    /// `existingNames` (the file itself is ignored), the next free suffix is used. Returns `filename`
+    /// unchanged when nothing would change.
+    static func renamedName(for filename: String, newTitle: String, fallbackDate: Date, existingNames: [String]) -> String {
+        let parsed = parse(filename)
+        let fileExtension = self.fileExtension(of: filename)
+        let date = parsed?.date ?? fallbackDate
+        let title = sanitizedTitle(newTitle)
+        let selfKey = comparisonKey(filename)
+        let others = existingNames.filter { comparisonKey($0) != selfKey }
+        let taken = Set(others.map(comparisonKey))
+
+        let preferred = name(date: date, suffix: parsed?.suffix, title: title, fileExtension: fileExtension)
+        if preferred == filename || !taken.contains(comparisonKey(preferred)) {
+            return preferred
+        }
+        return uniqueName(date: date, title: title, fileExtension: fileExtension, existingNames: others)
+    }
+
+    /// `filename` if it's free in `existingNames`, otherwise the nearest free variant: the next
+    /// ` (n)` suffix for a canonical name, or `base (n).ext` for any other name. Used when restoring.
+    static func availableName(for filename: String, existingNames: [String]) -> String {
+        let taken = Set(existingNames.map(comparisonKey))
+        guard taken.contains(comparisonKey(filename)) else { return filename }
+        let fileExtension = self.fileExtension(of: filename)
+        if let parsed = parse(filename) {
+            return uniqueName(date: parsed.date, title: parsed.title, fileExtension: fileExtension, existingNames: existingNames)
+        }
+        let base = baseName(of: filename)
+        var suffix = 2
+        while true {
+            let candidate = fileExtension.isEmpty ? "\(base) (\(suffix))" : "\(base) (\(suffix)).\(fileExtension)"
+            if !taken.contains(comparisonKey(candidate)) {
+                return candidate
+            }
+            suffix += 1
+        }
+    }
+
+    /// The filename without its last extension.
+    static func baseName(of filename: String) -> String {
+        guard let dot = filename.lastIndex(of: "."), dot != filename.startIndex else { return filename }
+        return String(filename[..<dot])
+    }
+
+    /// The last extension without the dot, or "" if there is none. Case is preserved.
+    static func fileExtension(of filename: String) -> String {
+        guard let dot = filename.lastIndex(of: "."), dot != filename.startIndex else { return "" }
+        return String(filename[filename.index(after: dot)...])
+    }
+
     /// Fixed-length date prefix, then optional ` (n)` with n >= 2, then optional ` - title`.
     /// Never splits on `-`, so titles may contain hyphens.
     private static func parseBase(_ base: Substring) -> Parsed? {

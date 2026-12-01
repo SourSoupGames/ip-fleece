@@ -14,4 +14,13 @@ enum StorageLocation {
             .appending(path: "Recorder", directoryHint: .isDirectory)
             .appending(path: "Recovery", directoryHint: .isDirectory)
     }
+
+    /// Recordings deleted from the library, kept until the user deletes them permanently. Each lives in
+    /// its own UUID-named folder so its original filename is kept exactly and names never collide.
+    /// Not visible in Files.
+    static var recentlyDeletedDirectory: URL {
+        URL.applicationSupportDirectory
+            .appending(path: "Recorder", directoryHint: .isDirectory)
+            .appending(path: "Recently Deleted", directoryHint: .isDirectory)
+    }
 }
