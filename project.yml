@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.10.0"
+    MARKETING_VERSION: "0.11.0"
     # CI overrides this with the GitHub run number so each sideloaded update is distinguishable.
     CURRENT_PROJECT_VERSION: "1"
 
@@ -41,6 +41,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Fleece uses the microphone to record audio.
+        # Tilt for the rubbery sway and the info page. Raw device motion isn't prompted for; the key
+        # is here in case a future iOS asks.
+        NSMotionUsageDescription: Fleece uses motion to make its letters and artwork sway when you tilt or shake the phone.
         # Recording continues with the screen locked (SPEC §7).
         UIBackgroundModes:
           - audio

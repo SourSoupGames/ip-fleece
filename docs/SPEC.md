@@ -42,8 +42,11 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 ### Persisted preferences (`@AppStorage`)
 Sort order, Show dates, continuous playback, shuffle, repeat mode, and the external folder bookmark. The playback queue and position persist only while the process is alive.
 
+### Info
+A leaf button on the Record screen opens a thank-you note. Its letters are physics bodies: they hang together on springs and lean with tilt, a shake scatters them under gravity, and a finger pushes them around. VoiceOver reads the note, and buttons do what the shake does.
+
 ### UI
-Native controls, system fonts, SF Symbols, Dynamic Type, automatic light/dark appearance. No custom animation work.
+The Fleece visual design (`Fleece-design/DESIGN.md`, local): native controls with the Fleece palette, system fonts (rounded labels, serif titles), SF Symbols for functional icons, Dynamic Type, automatic light/dark appearance. Motion is spring-based, with a subtle tilt sway on the Record screen and the Library title. Reduce Motion turns the decorative motion off.
 
 ## 2. Recording format and stereo
 

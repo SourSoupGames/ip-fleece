@@ -57,3 +57,15 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] A library of 200+ files scrolls smoothly.
 - [ ] With the app idle (not recording or playing), there is no background activity or battery use.
 - [ ] A full re-run of phases 2–5.
+
+## Fleece redesign
+- [ ] The home screen and Files show the name **Fleece**. Updating over the old app keeps every recording, preference and folder choice.
+- [ ] Both appearances (light and dark): all text is easy to read, including on the green panels.
+- [ ] Record: the panel's top swells into soft lobes that grow with your voice, merge and drift left. Silence settles to a nearly flat edge. Pause freezes the lobes; stop returns them to rest. Idle never looks like recording.
+- [ ] Library: the player panel's lobes follow the music, settle gently on pause, and never cover a row you're trying to tap.
+- [ ] The scrubber moves smoothly (no jumps) and dragging seeks exactly where you let go. VoiceOver can adjust it by swiping up/down.
+- [ ] Buttons squash and bounce when pressed. The tab capsule slides on a spring. Tilting the phone sways the Record screen's text and gnome slightly, and the Library title.
+- [ ] Turn on Reduce Motion: no sway, no lobe scrolling, no bounce, and everything still works.
+- [ ] Leaf button → info page: letters wobble back when poked, a shake scatters them, your finger pushes them, gravity follows the phone, and "Put Them Back" reassembles them. Done closes it.
+- [ ] After adding `gnome.png` (see `docs/ASSETS.md`): the gnome shows between the timer and the panel, never overlapping either, and on a pale blob in dark mode.
+- [ ] With the app idle on the Record screen and the phone lying still, there's no ongoing battery drain.

@@ -17,7 +17,7 @@ The app is displayed as **Fleece** (`CFBundleDisplayName`). The bundle ID, targe
 - **XcodeGen.** `project.yml` is the single source of truth for targets, sources, Info.plist keys, deployment target and build settings. Never hand-edit or commit `.xcodeproj` / `.pbxproj`.
 - **Free Apple ID signing.** CI builds an unsigned IPA, and the developer signs and installs it with Sideloadly. Nothing may need a paid account: no iCloud/CloudKit entitlements, App Groups, push notifications or Siri. Background audio (`UIBackgroundModes: [audio]`) and document-picker folder access are fine.
 - **Bundle ID `com.lukehaney.recorder` is fixed once installed.** Changing it creates a new app container and orphans the user's recordings. The display name can change.
-- **Apple frameworks only:** SwiftUI, UIKit where needed, Foundation, AVFoundation, MediaPlayer, UniformTypeIdentifiers, Observation. No third-party packages.
+- **Apple frameworks only:** SwiftUI, UIKit where needed, Foundation, AVFoundation, MediaPlayer, UniformTypeIdentifiers, Observation, plus CoreMotion (tilt and shake) and SpriteKit (the info page's letters only). No third-party packages.
 - **No guessing APIs.** No private APIs, and no invented signatures. If unsure, say so and check the SDK docs.
 - Never tell the user to uninstall the app as an update or troubleshooting step. Uninstalling deletes `Documents/`.
 

@@ -8,7 +8,10 @@ struct RecordView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isTabVisible) private var isTabVisible
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(MotionSource.self) private var motion
     @AppStorage("showAudioDebug") private var showDebug = false
+    @State private var showInfo = false
     @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 76
 
     /// Room above the panel controls for the lobes.
@@ -19,12 +22,24 @@ struct RecordView: View {
         scenePhase == .active && isTabVisible && engine.state.isTakeActive
     }
 
+    private var swayIsActive: Bool {
+        scenePhase == .active && isTabVisible && !reduceMotion
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 10) {
                 StateLabel(state: engine.state)
+                    .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.6), value: engine.state)
+                    .sway(motion.tilt, depth: 6)
                 timer
+                    .phaseAnimator([1.0, 1.07, 1.0], trigger: engine.state == .recording) { content, scale in
+                        content.scaleEffect(reduceMotion ? 1 : scale)
+                    } animation: { _ in
+                        .spring(response: 0.22, dampingFraction: 0.5)
+                    }
+                    .sway(motion.tilt, depth: 9)
                 messages
             }
             .padding(.horizontal, 24)
@@ -32,6 +47,7 @@ struct RecordView: View {
             // Calm space; the gnome shrinks first when text or messages need the room, and never
             // overlaps the timer or the controls.
             GnomeArt(isRecording: engine.state == .recording && metersShouldRun)
+                .sway(motion.tilt, depth: 14)
                 .frame(maxWidth: .infinity, maxHeight: 300)
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
@@ -46,6 +62,10 @@ struct RecordView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.fleeceBackground)
+        .motionSway(motion, isActive: swayIsActive)
+        .sheet(isPresented: $showInfo) {
+            InfoView()
+        }
         .task(id: metersShouldRun) {
             guard metersShouldRun else { return }
             while !Task.isCancelled {
@@ -74,7 +94,19 @@ struct RecordView: View {
                 .foregroundStyle(Color.fleeceInk)
                 .accessibilityLabel("Fleece")
                 .accessibilityAddTraits(.isHeader)
+                .sway(motion.tilt, depth: 4)
             Spacer()
+            Button {
+                showInfo = true
+            } label: {
+                Image(systemName: "leaf")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(Color.fleeceSecondaryInk)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FleecePressStyle())
+            .accessibilityLabel("About Fleece")
             Button {
                 showDebug.toggle()
             } label: {

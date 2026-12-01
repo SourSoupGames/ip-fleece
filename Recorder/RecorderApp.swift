@@ -9,6 +9,7 @@ final class AppServices {
     let player: PlaybackEngine
     let store: RecordingStore
     let storage: StorageSettings
+    let motion = MotionSource()
 
     init() {
         let session = AudioSessionManager()
@@ -48,6 +49,7 @@ struct RecorderApp: App {
                 .environment(services.player)
                 .environment(services.store)
                 .environment(services.storage)
+                .environment(services.motion)
         }
     }
 }
