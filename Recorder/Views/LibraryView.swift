@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(RecordingStore.self) private var store
     @Environment(PlaybackEngine.self) private var player
     @Environment(RecorderEngine.self) private var recorder
+    @Environment(StorageSettings.self) private var storage
     @AppStorage("sortOrder") private var sortOrder: LibrarySortOrder = .newest
     @AppStorage("showDates") private var showDates = true
 
@@ -15,10 +16,13 @@ struct LibraryView: View {
     @FocusState private var isRenameFocused: Bool
     @State private var message: String?
     @State private var showRecentlyDeleted = false
+    @State private var showFolderPicker = false
 
     var body: some View {
         NavigationStack {
             List {
+                storageBanner
+                needsRecoverySection
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     Section {
                         ForEach(section.items) { recording in
@@ -45,7 +49,7 @@ struct LibraryView: View {
                 await store.refresh()
             }
             .overlay {
-                if store.hasLoaded, store.recordings.isEmpty {
+                if store.hasLoaded, store.recordings.isEmpty, !hasBanner, recorder.needsRecovery.isEmpty {
                     ContentUnavailableView {
                         Label("No recordings", systemImage: "waveform")
                     } description: {
@@ -57,6 +61,9 @@ struct LibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     viewMenu
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    storageMenu
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showRecentlyDeleted = true
@@ -67,6 +74,18 @@ struct LibraryView: View {
             }
             .navigationDestination(isPresented: $showRecentlyDeleted) {
                 RecentlyDeletedView()
+            }
+            .sheet(isPresented: $showFolderPicker) {
+                FolderPicker { url in
+                    showFolderPicker = false
+                    guard let url else { return }
+                    Task {
+                        if let failure = await storage.choose(url) {
+                            message = failure
+                        }
+                    }
+                }
+                .ignoresSafeArea()
             }
             .safeAreaInset(edge: .bottom) {
                 if player.current != nil {
@@ -139,6 +158,131 @@ struct LibraryView: View {
         }
     }
 
+    // MARK: - Storage (SPEC §5, §6)
+
+    private var folderDisplayName: String {
+        storage.folderName.map { "“\($0)”" } ?? "the folder"
+    }
+
+    private var hasBanner: Bool {
+        if case .unavailable = storage.state { return true }
+        return storage.activeFolder != nil && (store.pendingTransferCount > 0 || store.transferFailure != nil)
+    }
+
+    private var storageMenu: some View {
+        Menu {
+            Section(locationDescription) {
+                Button {
+                    showFolderPicker = true
+                } label: {
+                    Label(storage.hasExternalPreference ? "Choose Another Folder…" : "Choose Folder…",
+                          systemImage: "folder.badge.plus")
+                }
+                if storage.hasExternalPreference {
+                    Button {
+                        storage.useLocal()
+                        Task {
+                            await store.clearPendingTransfers()
+                            await store.refresh()
+                        }
+                    } label: {
+                        Label("Use On My iPhone", systemImage: "iphone")
+                    }
+                }
+            }
+        } label: {
+            Label("Storage location", systemImage: "folder")
+        }
+    }
+
+    private var locationDescription: String {
+        switch storage.state {
+        case .local: return "Saving to On My iPhone → Recorder"
+        case .resolving: return "Opening \(folderDisplayName)…"
+        case .external: return "Saving to \(folderDisplayName)"
+        case .unavailable: return "\(folderDisplayName) is unavailable. Saving on this iPhone."
+        }
+    }
+
+    @ViewBuilder
+    private var storageBanner: some View {
+        if case .unavailable(let reason) = storage.state {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Can't open \(folderDisplayName). New recordings are saved on this iPhone and moved there once it's back.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("Retry") {
+                            Task { await storage.resolve() }
+                        }
+                        Button("Choose Again") {
+                            showFolderPicker = true
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.vertical, 4)
+            }
+        } else if storage.activeFolder != nil, store.pendingTransferCount > 0 || store.transferFailure != nil {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    let count = store.pendingTransferCount
+                    Label("\(count) recording\(count == 1 ? " is" : "s are") on this iPhone, waiting to move to \(folderDisplayName).",
+                          systemImage: "arrow.up.circle")
+                    if let failure = store.transferFailure {
+                        Text(failure)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Retry") {
+                        Task {
+                            await store.retryTransfers()
+                            await store.refresh()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    /// Working files that couldn't be finalised (SPEC §6). Share-only: never deleted from here.
+    @ViewBuilder
+    private var needsRecoverySection: some View {
+        if !recorder.needsRecovery.isEmpty {
+            Section {
+                ForEach(recorder.needsRecovery, id: \.self) { url in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(url.lastPathComponent)
+                                .font(.body.weight(.semibold))
+                                .lineLimit(2)
+                            Text("May not play. Share it to keep a copy elsewhere.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        ShareLink(item: url) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share \(url.lastPathComponent)")
+                    }
+                }
+            } header: {
+                Label("Needs recovery", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .textCase(nil)
+            } footer: {
+                Text("These recordings were interrupted before they were finished. Their audio is kept in app storage.")
+            }
+        }
+    }
+
     // MARK: - Rows
 
     @ViewBuilder
@@ -185,8 +329,10 @@ struct LibraryView: View {
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
-            ShareLink(item: recording.url) {
-                Label("Share", systemImage: "square.and.arrow.up")
+            if recording.availability.isOnDevice {
+                ShareLink(item: recording.url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
             }
             Divider()
             Button(role: .destructive) {
@@ -212,6 +358,25 @@ struct LibraryView: View {
             message = AudioSessionError.recordingInProgress.localizedDescription
             return
         }
+        if !recording.availability.isOnDevice {
+            // Download first, then play, unless something else was started meanwhile (SPEC §5).
+            guard recording.availability == .inCloud else { return }
+            let before = player.current?.id
+            Task {
+                if await store.download(recording) {
+                    if player.current?.id == before, let ready = store.recordings.first(where: { $0.id == recording.id }) {
+                        play(ready)
+                    }
+                } else {
+                    message = "Couldn't download “\(recording.displayTitle())” from iCloud. Check the connection and try again."
+                }
+            }
+            return
+        }
+        play(recording)
+    }
+
+    private func play(_ recording: Recording) {
         // The queue follows the sort order the user is looking at (SPEC §8).
         let items = store.sorted(sortOrder).map {
             PlaybackItem(id: $0.id, url: $0.url, title: $0.displayTitle())
@@ -227,6 +392,10 @@ struct LibraryView: View {
 
     private func beginRename(_ recording: Recording) {
         finishRename()
+        guard recording.availability == .local else {
+            message = LibraryError.notRenamable(recording.availability).localizedDescription
+            return
+        }
         renameText = recording.title ?? ""
         renameTarget = recording
     }

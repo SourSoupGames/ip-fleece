@@ -2,14 +2,32 @@ import AVFoundation
 import os
 
 /// One in-progress or unfinished recording. Operational state only, not a library index.
+///
+/// Lifecycle: a working file in `Recovery/` (`libraryFileName == nil`) → moved into `Documents/`. A
+/// local take's entry is then removed; an external take's entry stays, with `libraryFileName` set, until
+/// the coordinated transfer to the external folder succeeds (SPEC §6 step 4).
 struct PendingRecording: Codable, Equatable, Sendable {
     enum Destination: String, Codable, Sendable {
         case local
+        case external
     }
 
     var workingFileName: String
     var startDate: Date
     var destination: Destination
+    /// The file's name in `Documents/` once it's there and waiting to transfer. Optional, so manifests
+    /// written by earlier versions still decode.
+    var libraryFileName: String?
+}
+
+struct TransferReport: Sendable {
+    struct Moved: Sendable {
+        var localName: String
+        var destination: URL
+    }
+
+    var moved: [Moved] = []
+    var failures: [String] = []
 }
 
 enum FinishOutcome: Equatable, Sendable {
@@ -30,6 +48,7 @@ struct LaunchRecoveryReport: Sendable {
 enum RecoveryError: LocalizedError {
     case lowStorage(available: Int64)
     case noFreeName
+    case transferNotVerified
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +57,8 @@ enum RecoveryError: LocalizedError {
             return "Not enough free space to record (\(formatted) available). Free up some storage and try again."
         case .noFreeName:
             return "Couldn't find a free filename in the library."
+        case .transferNotVerified:
+            return "The copy in the folder didn't match the recording."
         }
     }
 }
@@ -50,12 +71,16 @@ enum RecoveryError: LocalizedError {
 /// `record()` never succeeded.
 ///
 /// Thread-safety: the directory URLs are immutable and every manifest read-modify-write is serialised by
-/// `lock`, so methods may be called from any thread. Call them off the main thread.
+/// `lock`, so methods may be called from any thread. Call them off the main thread. There must be one
+/// instance per process, shared by the recorder and the library.
 final class RecoveryStore: @unchecked Sendable {
     let libraryDirectory: URL
     let recoveryDirectory: URL
 
     private let lock = NSLock()
+    /// Held for a whole transfer pass, so two retries never copy the same file at once. Only `lock` is
+    /// taken inside it, never the other way round.
+    private let transferLock = NSLock()
     private let fileManager = FileManager.default
     private static let log = Logger(subsystem: "com.lukehaney.recorder", category: "recovery")
 
@@ -90,7 +115,7 @@ final class RecoveryStore: @unchecked Sendable {
 
     /// Picks a unique working file name for `startDate` and records it in the manifest before any audio
     /// is written, so recovery knows the start date even if the app dies immediately.
-    func beginWorkingFile(startDate: Date) throws -> URL {
+    func beginWorkingFile(startDate: Date, destination: PendingRecording.Destination = .local) throws -> URL {
         try prepareDirectories()
         return try lock.withLock {
             var items = try loadManifestLocked()
@@ -98,7 +123,7 @@ final class RecoveryStore: @unchecked Sendable {
             let name = RecordingFilename.uniqueName(date: startDate,
                                                     fileExtension: RecordingFilename.workingExtension,
                                                     existingNames: onDisk + items.map(\.workingFileName))
-            items.append(PendingRecording(workingFileName: name, startDate: startDate, destination: .local))
+            items.append(PendingRecording(workingFileName: name, startDate: startDate, destination: destination))
             try saveManifestLocked(items)
             return recoveryDirectory.appending(path: name, directoryHint: .notDirectory)
         }
@@ -145,6 +170,37 @@ final class RecoveryStore: @unchecked Sendable {
             if items.count != before {
                 try saveManifestLocked(items)
             }
+        }
+    }
+
+    /// Names in `Documents/` of takes waiting to transfer to the external folder.
+    func pendingTransferNames() throws -> [String] {
+        try pendingItems().compactMap(\.libraryFileName)
+    }
+
+    /// Clears every waiting transfer, after the user returns to local storage. The files are already in
+    /// `Documents/`, the local library, so nothing moves and no audio is touched.
+    func clearPendingTransfers() throws {
+        try lock.withLock {
+            let items = try loadManifestLocked()
+            let remaining = items.filter { $0.libraryFileName == nil }
+            if remaining.count != items.count {
+                try saveManifestLocked(remaining)
+            }
+        }
+    }
+
+    /// After the move into `Documents/`: a local take is done; an external take now waits to transfer.
+    private func markMovedToLibrary(workingFileName: String, libraryFileName: String) throws {
+        try lock.withLock {
+            var items = try loadManifestLocked()
+            guard let index = items.firstIndex(where: { $0.workingFileName == workingFileName }) else { return }
+            if items[index].destination == .external {
+                items[index].libraryFileName = libraryFileName
+            } else {
+                items.remove(at: index)
+            }
+            try saveManifestLocked(items)
         }
     }
 
@@ -206,10 +262,12 @@ final class RecoveryStore: @unchecked Sendable {
             return .moveFailed(error.localizedDescription)
         }
         do {
-            try unregister(workingFileName: workingURL.lastPathComponent)
+            try markMovedToLibrary(workingFileName: workingURL.lastPathComponent,
+                                   libraryFileName: destination.lastPathComponent)
         } catch {
-            // Harmless: the next launch drops manifest entries whose working file is gone.
-            Self.log.error("Couldn't clear manifest entry: \(error.localizedDescription, privacy: .public)")
+            // shortcut: an external take whose entry can't be updated stays local and isn't retried; it's
+            // still in Documents/ and Files. Upgrade if manifest writes are seen failing in practice.
+            Self.log.error("Couldn't update manifest entry: \(error.localizedDescription, privacy: .public)")
         }
         return .saved(destination)
     }
@@ -264,13 +322,19 @@ final class RecoveryStore: @unchecked Sendable {
             }
         }
 
-        // Drop entries whose working file is gone (moved before a crash cleared the entry).
+        // Drop entries with nothing left on disk: the working file was moved before a crash cleared the
+        // entry, or a waiting transfer's local file was deleted by the user.
         do {
             try lock.withLock {
                 let items = try loadManifestLocked()
-                let remaining = items.filter {
-                    fileManager.fileExists(atPath: recoveryDirectory
-                        .appending(path: $0.workingFileName, directoryHint: .notDirectory)
+                let remaining = items.filter { item in
+                    if let libraryFileName = item.libraryFileName {
+                        return fileManager.fileExists(atPath: libraryDirectory
+                            .appending(path: libraryFileName, directoryHint: .notDirectory)
+                            .path(percentEncoded: false))
+                    }
+                    return fileManager.fileExists(atPath: recoveryDirectory
+                        .appending(path: item.workingFileName, directoryHint: .notDirectory)
                         .path(percentEncoded: false))
                 }
                 if remaining.count != items.count {
@@ -281,6 +345,127 @@ final class RecoveryStore: @unchecked Sendable {
             report.errors.append(error.localizedDescription)
         }
         return report
+    }
+
+    // MARK: - Transfer to the external folder (SPEC §6 step 4)
+
+    /// Moves every waiting take from `Documents/` to `folder`. The local copy is deleted only after the
+    /// copy in the folder has been read back byte for byte; anything that fails stays local and waiting.
+    /// Safe to repeat after any crash or partial attempt: it never duplicates or overwrites.
+    func transferPending(to folder: URL) -> TransferReport {
+        transferLock.withLock {
+            var report = TransferReport()
+            // The app's own Documents/ picked as the folder: the files are already there. Copying and
+            // then deleting "the local copy" would delete the only copy.
+            guard !Self.isSamePath(folder, libraryDirectory) else {
+                do {
+                    try clearPendingTransfers()
+                } catch {
+                    report.failures.append(error.localizedDescription)
+                }
+                return report
+            }
+            let items: [PendingRecording]
+            do {
+                items = try pendingItems().filter { $0.libraryFileName != nil }
+            } catch {
+                report.failures.append(error.localizedDescription)
+                return report
+            }
+            for item in items {
+                guard let name = item.libraryFileName else { continue }
+                let local = libraryDirectory.appending(path: name, directoryHint: .notDirectory)
+                guard fileManager.fileExists(atPath: local.path(percentEncoded: false)) else {
+                    // The user deleted it from the library since; nothing is left to transfer.
+                    unregisterLogging(item.workingFileName)
+                    continue
+                }
+                do {
+                    let destination = try transfer(local, to: folder)
+                    try FileCoordination.remove(local)
+                    unregisterLogging(item.workingFileName)
+                    report.moved.append(.init(localName: name, destination: destination))
+                    Self.log.info("Transferred \(name, privacy: .public) → \(destination.lastPathComponent, privacy: .public)")
+                } catch {
+                    Self.log.error("Transfer of \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                    report.failures.append("\(name): \(error.localizedDescription)")
+                }
+            }
+            return report
+        }
+    }
+
+    /// One file. Returns the verified copy in `folder`.
+    func transfer(_ local: URL, to folder: URL) throws -> URL {
+        let destinationFiles = LibraryFiles(directory: folder)
+        let names = try destinationFiles.names()
+
+        // An earlier attempt may have finished the copy (under any suffix or title) but not the tidy-up.
+        // The prefix comes from the name, not `startDate`, which would format in today's time zone.
+        let prefix = String(local.lastPathComponent.prefix(RecordingFilename.datePrefixLength))
+        for name in names where name.hasPrefix(prefix) && LibraryFiles.isLibraryAudio(name) {
+            let candidate = folder.appending(path: name, directoryHint: .notDirectory)
+            if !Self.isSamePath(candidate, local), isVerifiedCopy(of: local, at: candidate) {
+                return candidate
+            }
+        }
+
+        // Copy to a hidden staging name the library never lists, then rename it to a free name. The
+        // staging name is only ever ours, so a leftover one is a partial copy whose original is still local.
+        let staging = folder.appending(path: ".\(local.lastPathComponent).transfer", directoryHint: .notDirectory)
+        if fileManager.fileExists(atPath: staging.path(percentEncoded: false)) {
+            try FileCoordination.remove(staging)
+        }
+        try FileCoordination.copy(local, to: staging)
+
+        var taken = names
+        for _ in 0..<1000 {
+            let finalName = RecordingFilename.availableName(for: local.lastPathComponent, existingNames: taken)
+            let destination = folder.appending(path: finalName, directoryHint: .notDirectory)
+            do {
+                try FileCoordination.move(staging, to: destination)
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                taken.append(finalName)
+                continue
+            }
+            guard isVerifiedCopy(of: local, at: destination) else { throw RecoveryError.transferNotVerified }
+            return destination
+        }
+        throw RecoveryError.noFreeName
+    }
+
+    /// Same size first (metadata only, so nothing downloads), then the full bytes. Any error counts as
+    /// "not a copy": the worst outcome is a second copy, never a lost one.
+    private func isVerifiedCopy(of local: URL, at candidate: URL) -> Bool {
+        do {
+            let localSize = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            let candidateSize = try FileCoordination.read(candidate, options: .immediatelyAvailableMetadataOnly) {
+                try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            }
+            guard localSize != nil, localSize == candidateSize else { return false }
+            return try FileCoordination.read(candidate) { try FileCoordination.sameContents(local, $0) }
+        } catch {
+            Self.log.info("Not comparable: \(candidate.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// Same file system location, ignoring symlinks (`/private/var`) and trailing slashes.
+    static func isSamePath(_ a: URL, _ b: URL) -> Bool {
+        func key(_ url: URL) -> String {
+            var path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+            while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+            return path
+        }
+        return key(a) == key(b)
+    }
+
+    private func unregisterLogging(_ workingFileName: String) {
+        do {
+            try unregister(workingFileName: workingFileName)
+        } catch {
+            Self.log.error("Couldn't clear manifest entry: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func creationDate(of url: URL) -> Date? {

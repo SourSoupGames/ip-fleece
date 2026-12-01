@@ -136,9 +136,9 @@ struct RecordView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            if engine.needsRecoveryCount > 0 {
-                let count = engine.needsRecoveryCount
-                Label("\(count) recording\(count == 1 ? "" : "s") need\(count == 1 ? "s" : "") recovery (kept in app storage)",
+            if !engine.needsRecovery.isEmpty {
+                let count = engine.needsRecovery.count
+                Label("\(count) recording\(count == 1 ? "" : "s") need\(count == 1 ? "s" : "") recovery (listed in the Library)",
                       systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.orange)

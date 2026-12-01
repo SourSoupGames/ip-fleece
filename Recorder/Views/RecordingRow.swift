@@ -20,6 +20,7 @@ struct RecordingRow: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(isCurrent ? Color.red : Color.primary)
                     .lineLimit(2)
+                availabilityBadge
                 if case .failed = recording.metadata {
                     Label("Can't read file", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -38,9 +39,11 @@ struct RecordingRow: View {
                 .padding(.vertical, 5)
                 .foregroundStyle(isCurrent ? Color.red : Color.primary)
                 .background(Color.red.opacity(isCurrent ? 0.22 : 0.1), in: Capsule())
-                Text(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if recording.fileSize > 0 {
+                    Text(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -48,6 +51,26 @@ struct RecordingRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(isCurrent ? "Renames the recording" : "Plays the recording")
+    }
+
+    @ViewBuilder
+    private var availabilityBadge: some View {
+        switch recording.availability {
+        case .local:
+            EmptyView()
+        case .pendingTransfer:
+            Label("On this iPhone, waiting to transfer", systemImage: "arrow.up.circle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        case .inCloud:
+            Label("In iCloud", systemImage: "icloud.and.arrow.down")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .downloading:
+            Label("Downloading…", systemImage: "icloud.and.arrow.down")
+                .font(.caption)
+                .foregroundStyle(.blue)
+        }
     }
 
     private var durationText: String {

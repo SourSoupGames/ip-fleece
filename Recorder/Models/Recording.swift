@@ -26,6 +26,7 @@ struct Recording: Identifiable, Equatable, Sendable {
     var fileSize: Int64
     var modificationDate: Date?
     var metadata: Metadata
+    var availability: FileAvailability
 
     init(id: UUID, file: LibraryFile, metadata: Metadata) {
         self.id = id
@@ -33,6 +34,7 @@ struct Recording: Identifiable, Equatable, Sendable {
         filename = file.filename
         fileSize = file.size
         modificationDate = file.modificationDate
+        availability = file.availability
         self.metadata = metadata
         let info = RecordingFilename.displayInfo(filename: file.filename, fallbackDate: file.fallbackDate)
         date = info.date

@@ -2,6 +2,18 @@ import AVFoundation
 import Observation
 import os
 
+/// Whether a listed file can be played right now (SPEC §5, §6).
+enum FileAvailability: Equatable, Sendable {
+    case local
+    /// A local copy in `Documents/` waiting to move to the external folder.
+    case pendingTransfer
+    /// An iCloud placeholder: the bytes aren't on the device.
+    case inCloud
+    case downloading
+
+    var isOnDevice: Bool { self == .local || self == .pendingTransfer }
+}
+
 /// A regular audio file found in a directory listing.
 struct LibraryFile: Equatable, Sendable {
     var url: URL
@@ -9,6 +21,7 @@ struct LibraryFile: Equatable, Sendable {
     var size: Int64
     var creationDate: Date?
     var modificationDate: Date?
+    var availability: FileAvailability = .local
 
     /// The date for a non-canonical file (SPEC §4): creation, then modification.
     var fallbackDate: Date {
@@ -19,43 +32,68 @@ struct LibraryFile: Equatable, Sendable {
 enum LibraryError: LocalizedError {
     case noFreeName
     case outsideRecentlyDeleted
+    case notRenamable(FileAvailability)
+    case notOnDevice
 
     var errorDescription: String? {
         switch self {
         case .noFreeName: return "Couldn't find a free filename."
         case .outsideRecentlyDeleted: return "That file isn't in Recently Deleted."
+        case .notRenamable(.pendingTransfer): return "It's waiting to transfer. Rename it once it's in the folder."
+        case .notRenamable: return Self.notOnDevice.errorDescription
+        case .notOnDevice: return "It's only in iCloud. Play it once to download it, then try again."
         }
     }
 }
 
-/// File operations on the library directory. No state, so it's safe on any thread; call it off the
-/// main thread. Nothing here overwrites: every move uses `moveItem`, which refuses an existing
-/// destination.
+/// File operations on the library directory, which is `Documents/` or the external folder. No state, so
+/// it's safe on any thread; call it off the main thread. Every operation is coordinated, and nothing here
+/// overwrites: moves use `moveItem`, which refuses an existing destination.
 struct LibraryFiles: Sendable {
     let directory: URL
 
     static let audioExtensions: Set<String> = ["m4a", "wav", "mp3", "aif", "aiff", "caf"]
     private static let log = Logger(subsystem: "com.lukehaney.recorder", category: "library")
     private static let resourceKeys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .creationDateKey,
-                                                         .contentModificationDateKey]
+                                                         .contentModificationDateKey,
+                                                         .ubiquitousItemDownloadingStatusKey,
+                                                         .ubiquitousItemIsDownloadingKey]
 
     static func isLibraryAudio(_ filename: String) -> Bool {
         guard !filename.hasPrefix("."), !RecordingFilename.isWorkingName(filename) else { return false }
         return audioExtensions.contains(RecordingFilename.fileExtension(of: filename).lowercased())
     }
 
-    /// Regular audio files only: directories, hidden files and working files are skipped. A file whose
-    /// attributes can't be read is still listed, so it shows as a row error instead of vanishing.
+    /// The real name behind an old-style iCloud placeholder, `.Name.m4a.icloud` → `Name.m4a`.
+    static func placeholderTarget(_ filename: String) -> String? {
+        guard filename.hasPrefix("."), filename.hasSuffix(".icloud"), filename.count > 8 else { return nil }
+        return String(filename.dropFirst().dropLast(".icloud".count))
+    }
+
+    /// Regular audio files only: directories, hidden files and working files are skipped. iCloud
+    /// placeholders are listed under their real name as `.inCloud`. A file whose attributes can't be
+    /// read is still listed, so it shows as a row error instead of vanishing.
     func enumerate() throws -> [LibraryFile] {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let urls = try FileManager.default.contentsOfDirectory(at: directory,
-                                                               includingPropertiesForKeys: Self.resourceKeys,
-                                                               options: [.skipsHiddenFiles])
-        return urls.compactMap { url in
+        let urls = try listing()
+        var files: [LibraryFile] = []
+        var placeholders: [LibraryFile] = []
+        for url in urls {
             let name = url.lastPathComponent
-            guard Self.isLibraryAudio(name) else { return nil }
-            return Self.describe(url)
+            if let target = Self.placeholderTarget(name), Self.isLibraryAudio(target) {
+                placeholders.append(LibraryFile(url: directory.appending(path: target, directoryHint: .notDirectory),
+                                                filename: target, size: 0, availability: .inCloud))
+            } else if Self.isLibraryAudio(name), let file = Self.describe(url) {
+                files.append(file)
+            }
         }
+        let listed = Set(files.map { RecordingFilename.comparisonKey($0.filename) })
+        return files + placeholders.filter { !listed.contains(RecordingFilename.comparisonKey($0.filename)) }
+    }
+
+    /// Never creates the directory: a deleted external folder must show as unavailable, not come back
+    /// empty. `Documents/` is created by launch recovery.
+    private func listing() throws -> [URL] {
+        try FileCoordination.contents(of: directory, keys: Self.resourceKeys)
     }
 
     /// Attributes for one file, or nil if it's not a regular file.
@@ -66,15 +104,44 @@ struct LibraryFiles: Sendable {
             guard values.isRegularFile == true else { return nil }
             return LibraryFile(url: url, filename: name, size: Int64(values.fileSize ?? 0),
                                creationDate: values.creationDate,
-                               modificationDate: values.contentModificationDate)
+                               modificationDate: values.contentModificationDate,
+                               availability: availability(values))
         } catch {
             log.error("Attributes unreadable for \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return LibraryFile(url: url, filename: name, size: 0, creationDate: nil, modificationDate: nil)
         }
     }
 
+    /// Nil status means not an iCloud item: other providers aren't assumed to behave like iCloud.
+    private static func availability(_ values: URLResourceValues) -> FileAvailability {
+        guard values.ubiquitousItemDownloadingStatus == .notDownloaded else { return .local }
+        return values.ubiquitousItemIsDownloading == true ? .downloading : .inCloud
+    }
+
+    /// Reads the download state again, bypassing the URL's cached resource values.
+    static func currentAvailability(_ url: URL) -> FileAvailability {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        do {
+            let values = try fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey,
+                                                            .ubiquitousItemIsDownloadingKey])
+            return availability(values)
+        } catch {
+            // No real file yet: still downloading if its placeholder is there, otherwise let the caller
+            // fail on the missing file as it would for any other.
+            let placeholder = url.deletingLastPathComponent()
+                .appending(path: ".\(url.lastPathComponent).icloud", directoryHint: .notDirectory)
+            return FileManager.default.fileExists(atPath: placeholder.path(percentEncoded: false)) ? .downloading : .local
+        }
+    }
+
+    /// Every name in the directory, including the real names of iCloud placeholders, so a new name
+    /// never collides with a file that's only in the cloud.
     func names() throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+        try listing().flatMap { url -> [String] in
+            let name = url.lastPathComponent
+            return Self.placeholderTarget(name).map { [name, $0] } ?? [name]
+        }
     }
 
     /// Renames to `title` (SPEC §4) and returns the new URL, which is the old one if nothing changed.
@@ -89,7 +156,7 @@ struct LibraryFiles: Sendable {
                 if RecordingFilename.comparisonKey(newName) == RecordingFilename.comparisonKey(file.filename) {
                     try renameChangingOnlyCase(from: file.url, to: destination)
                 } else {
-                    try FileManager.default.moveItem(at: file.url, to: destination)
+                    try FileCoordination.move(file.url, to: destination)
                 }
                 return destination
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
@@ -108,12 +175,12 @@ struct LibraryFiles: Sendable {
         let fileExtension = RecordingFilename.fileExtension(of: source.lastPathComponent)
         let temporary = directory.appending(path: "\(base) renaming \(UUID().uuidString.prefix(8)).\(fileExtension)",
                                             directoryHint: .notDirectory)
-        try FileManager.default.moveItem(at: source, to: temporary)
+        try FileCoordination.move(source, to: temporary)
         do {
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            try FileCoordination.move(temporary, to: destination)
         } catch {
             do {
-                try FileManager.default.moveItem(at: temporary, to: source)
+                try FileCoordination.move(temporary, to: source)
             } catch let restoreError {
                 Self.log.error("Rename left \(temporary.lastPathComponent, privacy: .public): \(restoreError.localizedDescription, privacy: .public)")
             }
@@ -159,7 +226,7 @@ struct RecentlyDeletedFiles: Sendable {
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
         let destination = folder.appending(path: fileURL.lastPathComponent, directoryHint: .notDirectory)
         do {
-            try fileManager.moveItem(at: fileURL, to: destination)
+            try FileCoordination.move(fileURL, to: destination)
         } catch {
             removeFolderIfEmpty(folder)
             throw error
@@ -212,7 +279,7 @@ struct RecentlyDeletedFiles: Sendable {
             let name = RecordingFilename.availableName(for: item.file.filename, existingNames: taken)
             let destination = library.directory.appending(path: name, directoryHint: .notDirectory)
             do {
-                try FileManager.default.moveItem(at: item.file.url, to: destination)
+                try FileCoordination.move(item.file.url, to: destination)
                 removeFolderIfEmpty(item.folderURL)
                 return destination
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
@@ -271,14 +338,25 @@ final class RecordingStore {
     private(set) var deleted: [DeletedRecording] = []
     private(set) var hasLoaded = false
     private(set) var loadError: String?
+    /// The last transfer attempt's failures, shown with Retry.
+    private(set) var transferFailure: String?
 
     /// Called before a file leaves the library, so the player can release it first (SPEC §9).
     @ObservationIgnored var willRemoveRecording: ((UUID) -> Void)?
-    /// Called after a rename, so the player's reference follows the file.
+    /// Called after a rename or a transfer, so the player's reference follows the file.
     @ObservationIgnored var didRenameRecording: ((Recording) -> Void)?
+    /// Called when listing the external folder fails, so storage can fall back to local.
+    @ObservationIgnored var externalFolderFailed: ((String) -> Void)?
 
-    @ObservationIgnored let files: LibraryFiles
+    /// The active folder: `Documents/`, or the external folder when it's available.
+    @ObservationIgnored private(set) var files: LibraryFiles
     @ObservationIgnored let trash: RecentlyDeletedFiles
+    /// Shared with the recorder; nil in tests that don't involve transfers.
+    @ObservationIgnored private let recovery: RecoveryStore?
+    @ObservationIgnored private(set) var externalFolder: URL?
+    /// True while an external folder is the preference, available or not: local takes then wait to
+    /// transfer and are listed as such.
+    @ObservationIgnored private var tracksTransfers = false
     /// Comparison key → session identity. Never pruned, so a rename racing a refresh keeps its id.
     @ObservationIgnored private var ids: [String: UUID] = [:]
     @ObservationIgnored private var metadataCache: [MetadataKey: Recording.Metadata] = [:]
@@ -287,14 +365,35 @@ final class RecordingStore {
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private let log = Logger(subsystem: "com.lukehaney.recorder", category: "store")
 
-    init(files: LibraryFiles, trash: RecentlyDeletedFiles) {
+    init(files: LibraryFiles, trash: RecentlyDeletedFiles, recovery: RecoveryStore? = nil) {
         self.files = files
         self.trash = trash
+        self.recovery = recovery
     }
 
-    static func standard() -> RecordingStore {
+    static func standard(recovery: RecoveryStore) -> RecordingStore {
         RecordingStore(files: LibraryFiles(directory: StorageLocation.libraryDirectory),
-                       trash: RecentlyDeletedFiles(directory: StorageLocation.recentlyDeletedDirectory))
+                       trash: RecentlyDeletedFiles(directory: StorageLocation.recentlyDeletedDirectory),
+                       recovery: recovery)
+    }
+
+    /// Follows the storage setting (SPEC §5). The caller refreshes afterwards.
+    func setLocation(externalFolder: URL?, tracksTransfers: Bool) {
+        let directory = externalFolder ?? recovery?.libraryDirectory ?? StorageLocation.libraryDirectory
+        if !RecoveryStore.isSamePath(directory, files.directory) {
+            files = LibraryFiles(directory: directory)
+            recordings = []
+            hasLoaded = false
+        }
+        self.externalFolder = externalFolder
+        self.tracksTransfers = tracksTransfers
+        if !tracksTransfers {
+            transferFailure = nil
+        }
+    }
+
+    var pendingTransferCount: Int {
+        recordings.filter { $0.availability == .pendingTransfer }.count
     }
 
     // MARK: - Refresh
@@ -308,14 +407,19 @@ final class RecordingStore {
         isRefreshing = true
         repeat {
             refreshRequested = false
-            let files = self.files
+            let files = self.files, recovery = self.recovery, tracksTransfers = self.tracksTransfers
             do {
-                let listed = try await Task.detached(priority: .userInitiated) { try files.enumerate() }.value
+                let listed = try await Task.detached(priority: .userInitiated) {
+                    try RecordingStore.list(files, pendingFrom: tracksTransfers ? recovery : nil)
+                }.value
                 apply(listed)
                 loadError = nil
             } catch {
                 log.error("Library listing failed: \(error.localizedDescription, privacy: .public)")
                 loadError = "Couldn't read the library. \(error.localizedDescription)"
+                if externalFolder != nil {
+                    externalFolderFailed?(error.localizedDescription)
+                }
             }
         } while refreshRequested
         isRefreshing = false
@@ -323,9 +427,47 @@ final class RecordingStore {
         loadMissingMetadata()
     }
 
+    /// The active folder plus local takes waiting to transfer (SPEC §1). When the active folder is
+    /// `Documents/` itself (the external folder is unavailable), those takes are marked in place.
+    nonisolated private static func list(_ files: LibraryFiles, pendingFrom recovery: RecoveryStore?) throws -> [LibraryFile] {
+        var listed = try files.enumerate()
+        guard let recovery else { return listed }
+        let pendingNames: [String]
+        do {
+            pendingNames = try recovery.pendingTransferNames()
+        } catch {
+            Logger(subsystem: "com.lukehaney.recorder", category: "store")
+                .error("Pending transfers unreadable: \(error.localizedDescription, privacy: .public)")
+            return listed
+        }
+        let pending = Set(pendingNames.map(RecordingFilename.comparisonKey))
+        if RecoveryStore.isSamePath(files.directory, recovery.libraryDirectory) {
+            for index in listed.indices where pending.contains(RecordingFilename.comparisonKey(listed[index].filename)) {
+                listed[index].availability = .pendingTransfer
+            }
+        } else {
+            for name in pendingNames {
+                let url = recovery.libraryDirectory.appending(path: name, directoryHint: .notDirectory)
+                // Deleted since; the next transfer pass drops its entry.
+                guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)),
+                      var file = LibraryFiles.describe(url) else { continue }
+                file.availability = .pendingTransfer
+                listed.append(file)
+            }
+        }
+        return listed
+    }
+
+    /// Identity key. Local copies waiting to transfer get their own namespace, so they never share an
+    /// identity with a same-named file in the external folder.
+    private static func identityKey(_ file: LibraryFile) -> String {
+        let key = RecordingFilename.comparisonKey(file.filename)
+        return file.availability == .pendingTransfer ? "local/" + key : key
+    }
+
     private func apply(_ listed: [LibraryFile]) {
         recordings = listed.map { file in
-            let key = RecordingFilename.comparisonKey(file.filename)
+            let key = Self.identityKey(file)
             let id = ids[key] ?? UUID()
             ids[key] = id
             var recording = Recording(id: id, file: file, metadata: .loading)
@@ -363,7 +505,7 @@ final class RecordingStore {
     /// Loads durations for rows without a cached value, one at a time, off the main thread.
     private func loadMissingMetadata() {
         let pending = recordings
-            .filter { metadataCache[$0.metadataKey] == nil }
+            .filter { $0.availability.isOnDevice && metadataCache[$0.metadataKey] == nil }
             .map { ($0.metadataKey, $0.url) }
         guard !pending.isEmpty else { return }
         metadataTask?.cancel()
@@ -399,6 +541,8 @@ final class RecordingStore {
     /// Renames on disk and updates the row in place, keeping its identity. Returns the updated row.
     @discardableResult
     func rename(_ recording: Recording, to title: String) async throws -> Recording {
+        // A waiting transfer is tracked by its name, and a placeholder has no local file to rename.
+        guard recording.availability == .local else { throw LibraryError.notRenamable(recording.availability) }
         let files = self.files
         // The fallback date is the one the row already shows, so a non-canonical file becomes canonical
         // with that date.
@@ -423,10 +567,84 @@ final class RecordingStore {
         return recordings.first(where: { $0.id == recording.id }) ?? updated
     }
 
+    // MARK: - Transfers and downloads (SPEC §5, §6)
+
+    /// Moves waiting takes to the external folder, then follows each moved file with the player.
+    func retryTransfers() async {
+        guard let folder = externalFolder, let recovery else { return }
+        let report = await Task.detached(priority: .utility) { recovery.transferPending(to: folder) }.value
+        for moved in report.moved {
+            let oldKey = "local/" + RecordingFilename.comparisonKey(moved.localName)
+            guard let id = ids[oldKey],
+                  let index = recordings.firstIndex(where: { $0.id == id }) else { continue }
+            let name = moved.destination.lastPathComponent
+            ids[RecordingFilename.comparisonKey(name)] = id
+            let old = recordings[index]
+            let file = LibraryFile(url: moved.destination, filename: name, size: old.fileSize,
+                                   creationDate: old.date, modificationDate: old.modificationDate)
+            let updated = Recording(id: id, file: file, metadata: old.metadata)
+            recordings[index] = updated
+            didRenameRecording?(updated)
+        }
+        transferFailure = report.failures.isEmpty ? nil : "Couldn't move to the folder: " + report.failures.joined(separator: "; ")
+        if !report.moved.isEmpty {
+            await refresh()
+        }
+    }
+
+    /// Return to local storage: waiting takes become ordinary local recordings. No file is touched.
+    func clearPendingTransfers() async {
+        guard let recovery else { return }
+        do {
+            try await Task.detached(priority: .userInitiated) { try recovery.clearPendingTransfers() }.value
+        } catch {
+            log.error("Couldn't clear pending transfers: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Starts downloading an iCloud placeholder and waits, without blocking the UI, until it's on the
+    /// device. Returns false if it can't be downloaded or doesn't arrive in time.
+    func download(_ recording: Recording) async -> Bool {
+        let url = recording.url
+        setAvailability(.downloading, for: recording.id)
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+            }.value
+        } catch {
+            log.error("Download didn't start: \(error.localizedDescription, privacy: .public)")
+            setAvailability(.inCloud, for: recording.id)
+            return false
+        }
+        // shortcut: polls every 0.5 s for up to 2 minutes; switch to NSMetadataQuery if long recordings
+        // over slow connections time out in practice.
+        for _ in 0..<240 {
+            do {
+                try await Task.sleep(for: .milliseconds(500))
+            } catch {
+                break
+            }
+            let now = await Task.detached(priority: .utility) { LibraryFiles.currentAvailability(url) }.value
+            if now.isOnDevice {
+                await refresh()
+                return true
+            }
+        }
+        setAvailability(.inCloud, for: recording.id)
+        return false
+    }
+
+    private func setAvailability(_ availability: FileAvailability, for id: UUID) {
+        if let index = recordings.firstIndex(where: { $0.id == id }) {
+            recordings[index].availability = availability
+        }
+    }
+
     // MARK: - Recently Deleted
 
     /// Moves a recording into Recently Deleted. The player releases it first. On failure the row stays.
     func moveToRecentlyDeleted(_ recording: Recording) async throws {
+        guard recording.availability.isOnDevice else { throw LibraryError.notOnDevice }
         willRemoveRecording?(recording.id)
         let trash = self.trash
         let url = recording.url

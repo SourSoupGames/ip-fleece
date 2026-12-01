@@ -88,12 +88,15 @@ final class RecorderEngine {
     private(set) var statusMessage: String?
     /// False until launch recovery has run, so a new take never races the recovery scan.
     private(set) var isReady = false
-    private(set) var needsRecoveryCount = 0
+    /// Working files kept in `Recovery/` because they couldn't be finalised or moved (SPEC §6). Listed
+    /// in the Library as "Needs recovery", share-only.
+    private(set) var needsRecovery: [URL] = []
     /// The most recently saved file; the library refreshes when it changes.
     private(set) var lastSavedURL: URL?
 
     @ObservationIgnored private let session: AudioSessionManager
     @ObservationIgnored private let recovery: RecoveryStore
+    @ObservationIgnored private let storage: StorageSettings
     @ObservationIgnored private let delegateProxy = RecorderDelegateProxy()
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var take: ActiveTake?
@@ -107,14 +110,16 @@ final class RecorderEngine {
     private struct ActiveTake {
         let workingURL: URL
         let startDate: Date
+        let destination: PendingRecording.Destination
     }
 
     /// Refuse to start below this (about 1.7 hours at 256 kbps).
     private static let minimumFreeBytes: Int64 = 200_000_000
 
-    init(session: AudioSessionManager, recovery: RecoveryStore) {
+    init(session: AudioSessionManager, recovery: RecoveryStore, storage: StorageSettings) {
         self.session = session
         self.recovery = recovery
+        self.storage = storage
         delegateProxy.engine = self
         refreshPermission()
         installObservers()
@@ -129,7 +134,9 @@ final class RecorderEngine {
         let report = await Task.detached(priority: .userInitiated) {
             recovery.recoverOnLaunch()
         }.value
-        needsRecoveryCount = report.kept.count
+        needsRecovery = report.kept.map {
+            recovery.recoveryDirectory.appending(path: $0, directoryHint: .notDirectory)
+        }
         if !report.recovered.isEmpty {
             let count = report.recovered.count
             statusMessage = "Recovered \(count) unfinished recording\(count == 1 ? "" : "s") into the library."
@@ -179,8 +186,11 @@ final class RecorderEngine {
             let channels = info.capturesStereo ? 2 : 1
 
             let startDate = Date()
+            // Captured once at the start: an external preference makes this take wait to transfer, even
+            // if the folder is unavailable right now.
+            let destination: PendingRecording.Destination = storage.hasExternalPreference ? .external : .local
             let url = try await Task.detached(priority: .userInitiated) {
-                try recovery.beginWorkingFile(startDate: startDate)
+                try recovery.beginWorkingFile(startDate: startDate, destination: destination)
             }.value
             workingURL = url
 
@@ -191,7 +201,7 @@ final class RecorderEngine {
             guard newRecorder.record() else { throw RecorderError.recordFailed }
 
             recorder = newRecorder
-            take = ActiveTake(workingURL: url, startDate: startDate)
+            take = ActiveTake(workingURL: url, startDate: startDate, destination: destination)
             recorderChannelCount = channels
             levels = Array(repeating: ChannelLevel(), count: channels)
             elapsed = 0
@@ -330,15 +340,43 @@ final class RecorderEngine {
         let prefix = note.map { $0 + " " } ?? ""
         switch outcome {
         case .saved(let url):
-            statusMessage = prefix + "Saved “\(url.lastPathComponent)”."
-            lastSavedURL = url
+            guard take.destination == .external else {
+                statusMessage = prefix + "Saved “\(url.lastPathComponent)”."
+                lastSavedURL = url
+                state = .idle
+                return
+            }
+            statusMessage = prefix + "Saved “\(url.lastPathComponent)” on this iPhone. Moving it to the folder…"
             state = .idle
+            // Idle already, so a new take can start while the copy runs; its own status then wins.
+            let message = await transferAfterSave(url)
+            if self.take == nil {
+                statusMessage = prefix + message.text
+            }
+            lastSavedURL = message.finalURL
         case .keptForRecovery:
-            needsRecoveryCount += 1
+            needsRecovery.append(workingURL)
             state = .error(prefix + "The recording couldn't be finalised as a playable file. Its audio data is kept in app storage and marked as needing recovery.")
         case .moveFailed(let reason):
+            needsRecovery.append(workingURL)
             state = .error(prefix + "Couldn't move the recording into the library (\(reason)). It's kept in app storage and will be moved on next launch.")
         }
+    }
+
+    /// SPEC §6 step 4–5: "Saved to the folder" only once the copy there has been verified.
+    private func transferAfterSave(_ localURL: URL) async -> (text: String, finalURL: URL) {
+        let folderName = storage.folderName.map { "“\($0)”" } ?? "the folder"
+        let localName = localURL.lastPathComponent
+        guard let folder = storage.activeFolder else {
+            return ("Saved “\(localName)” on this iPhone. \(folderName) isn't available, so it's waiting to transfer.", localURL)
+        }
+        let recovery = self.recovery
+        let report = await Task.detached(priority: .userInitiated) { recovery.transferPending(to: folder) }.value
+        if let moved = report.moved.first(where: { $0.localName == localName }) {
+            return ("Saved “\(moved.destination.lastPathComponent)” to \(folderName).", moved.destination)
+        }
+        let reason = report.failures.first(where: { $0.hasPrefix(localName) }) ?? "unknown error"
+        return ("Saved “\(localName)” on this iPhone. Couldn't move it to \(folderName) yet (\(reason)); it's waiting to transfer. Use Retry in the Library.", localURL)
     }
 
     // MARK: - Delegate callbacks

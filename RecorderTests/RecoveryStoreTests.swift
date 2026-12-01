@@ -120,6 +120,58 @@ final class RecoveryStoreTests: XCTestCase {
         XCTAssertEqual(try store.pendingItems(), [])
     }
 
+    // MARK: - External destination (SPEC §6)
+
+    func testExternalTakeBecomesAPendingTransferOnLaunch() throws {
+        let date = try startDate()
+        let working = try store.beginWorkingFile(startDate: date, destination: .external)
+        try writeAudio(to: working)
+
+        let report = store.recoverOnLaunch()
+
+        XCTAssertEqual(report.recovered, ["2026-12-01 09-26-00.m4a"])
+        XCTAssertEqual(try libraryNames(), ["2026-12-01 09-26-00.m4a"])
+        XCTAssertEqual(try store.pendingTransferNames(), ["2026-12-01 09-26-00.m4a"])
+    }
+
+    func testLaunchKeepsAPendingTransferOnlyWhileItsLocalFileExists() throws {
+        let date = try startDate()
+        let local = library.appending(path: "2026-12-01 09-26-00.m4a")
+        try Data("audio".utf8).write(to: local)
+        try store.register(PendingRecording(workingFileName: "2026-12-01 09-26-00.recording.m4a", startDate: date,
+                                            destination: .external, libraryFileName: local.lastPathComponent))
+
+        _ = store.recoverOnLaunch()
+        XCTAssertEqual(try store.pendingTransferNames(), [local.lastPathComponent])
+
+        try FileManager.default.removeItem(at: local)
+        _ = store.recoverOnLaunch()
+        XCTAssertEqual(try store.pendingItems(), [])
+    }
+
+    func testClearPendingTransfersKeepsFilesAndUnfinishedTakes() throws {
+        let date = try startDate()
+        let local = library.appending(path: "2026-12-01 09-26-00.m4a")
+        try Data("audio".utf8).write(to: local)
+        try store.register(PendingRecording(workingFileName: "a.recording.m4a", startDate: date,
+                                            destination: .external, libraryFileName: local.lastPathComponent))
+        let unfinished = PendingRecording(workingFileName: "b.recording.m4a", startDate: date, destination: .external)
+        try store.register(unfinished)
+
+        try store.clearPendingTransfers()
+
+        XCTAssertEqual(try store.pendingItems(), [unfinished])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.path(percentEncoded: false)))
+    }
+
+    func testManifestFromAnEarlierVersionStillDecodes() throws {
+        let json = #"[{"workingFileName":"a.recording.m4a","startDate":0,"destination":"local"}]"#
+        try Data(json.utf8).write(to: recoveryDir.appending(path: "pending.json"))
+        XCTAssertEqual(try store.pendingItems(),
+                       [PendingRecording(workingFileName: "a.recording.m4a",
+                                         startDate: Date(timeIntervalSinceReferenceDate: 0), destination: .local)])
+    }
+
     func testDiscardFailedStartRemovesFileAndEntry() throws {
         let date = try startDate()
         let working = try store.beginWorkingFile(startDate: date)

@@ -43,6 +43,10 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] Recordings that are only in iCloud show "downloading", then play.
 - [ ] Force-quit mid-recording: on relaunch the working file is preserved and listed (it may not play, which is expected).
 - [ ] Updating the app keeps the recordings, the preferences and the folder choice.
+- [ ] The folder menu (Library, top left) names the current location. "Use On My iPhone" returns to local storage and nothing is moved or deleted; recordings waiting to transfer become ordinary local ones.
+- [ ] Rename, delete to Recently Deleted and restore all work on files in the iCloud folder.
+- [ ] A recording that can't be finalised is listed under "Needs recovery" in the Library and can be shared out.
+- [ ] Picking On My iPhone → Recorder itself as the folder just stays on local storage.
 
 ## Phase 6 — Final
 - [ ] The waveform scrolls smoothly, and the battery drain while recording is reasonable.

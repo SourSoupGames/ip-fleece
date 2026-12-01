@@ -69,7 +69,12 @@ final class PlaybackEngine {
     }
 
     func resume() {
-        guard let player, !isPlaying else { return }
+        guard !isPlaying else { return }
+        guard let player else {
+            // A media-services reset dropped the player: rebuild it and continue where it was.
+            if let current { reload(current, at: lastKnownPosition) }
+            return
+        }
         do {
             // The session may have been deactivated at the end of the track or by an interruption.
             try session.activateForPlayback()
@@ -183,9 +188,27 @@ final class PlaybackEngine {
         stop()
     }
 
+    private func reload(_ item: PlaybackItem, at position: TimeInterval) {
+        do {
+            try load(item)
+            seek(to: position)
+        } catch {
+            report(error, title: item.title)
+        }
+    }
+
     private func load(_ item: PlaybackItem) throws {
         releasePlayer()
         isPlaying = false
+        if LibraryFiles.currentAvailability(item.url) != .local {
+            // Only in iCloud: start the download and skip it for now (SPEC §5). Never blocks.
+            do {
+                try FileManager.default.startDownloadingUbiquitousItem(at: item.url)
+            } catch {
+                log.error("Download didn't start: \(error.localizedDescription, privacy: .public)")
+            }
+            throw PlaybackError.notDownloaded
+        }
         try session.activateForPlayback()
         let newPlayer = try AVAudioPlayer(contentsOf: item.url)
         newPlayer.delegate = delegateProxy
@@ -361,14 +384,34 @@ final class PlaybackEngine {
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
             MainActor.assumeIsolated { () -> Void in self?.pause() }
         })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                            object: avSession, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { () -> Void in self?.handleMediaServicesReset() }
+        })
+    }
+
+    /// The reset invalidates the player (SPEC §7). It's dropped, never reused; the track and position
+    /// are kept and `resume()` rebuilds it.
+    private func handleMediaServicesReset() {
+        guard player != nil else { return }
+        log.error("Media services were reset")
+        lastKnownPosition = position
+        releasePlayer()
+        isPlaying = false
+        updateNowPlaying()
+        errorMessage = "The audio system was reset. Press play to continue."
     }
 }
 
 enum PlaybackError: LocalizedError {
     case couldNotStart
+    case notDownloaded
 
     var errorDescription: String? {
-        "The audio player couldn't start."
+        switch self {
+        case .couldNotStart: return "The audio player couldn't start."
+        case .notDownloaded: return "It's downloading from iCloud and was skipped. Play it again once it's downloaded."
+        }
     }
 }
 
