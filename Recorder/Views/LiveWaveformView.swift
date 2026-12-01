@@ -64,18 +64,35 @@ final class BlobSimulator {
     func layout(width: CGFloat, reduceMotion: Bool) -> [FleecePanelShape.Lobe] {
         guard width > 0 else { return [] }
         let spacing = width / CGFloat(Self.lobeCount)
-        return lobes.indices.map { index in
-            let seed = UInt64(index) &* 7919
-            let rest = 0.07 + 0.06 * Double(Seeded.unit(seed &+ 3))
-            let swell = max(lobes[index].height, 0)
-            let wander = reduceMotion ? 0 : sin(clock * (0.35 + 0.3 * Double(Seeded.unit(seed &+ 11))) + 6 * Double(Seeded.unit(seed &+ 13)))
-            let x = spacing * (CGFloat(index) + 0.5)
-                + spacing * (Seeded.unit(seed &+ 5) - 0.5) * 0.35
-                + spacing * 0.12 * CGFloat(wander)
-            let height = min(max(rest + lobes[index].height * (1 - rest), 0.02), 1.2)
-            let halfWidth = spacing * (0.62 + 0.3 * Seeded.unit(seed &+ 7)) * CGFloat(0.85 + 0.6 * min(swell, 1))
-            return FleecePanelShape.Lobe(x: x, height: CGFloat(height), halfWidth: halfWidth)
+        var result: [FleecePanelShape.Lobe] = []
+        result.reserveCapacity(lobes.count)
+        for index in lobes.indices {
+            result.append(lobeShape(index, spacing: spacing, reduceMotion: reduceMotion))
         }
+        return result
+    }
+
+    /// One lobe's place and size. Split into small typed steps: as a single expression it was too much
+    /// for the type checker.
+    private func lobeShape(_ index: Int, spacing: CGFloat, reduceMotion: Bool) -> FleecePanelShape.Lobe {
+        let seed: UInt64 = UInt64(index) &* 7919
+        let state: Lobe = lobes[index]
+
+        let rest: Double = 0.07 + 0.06 * Double(Seeded.unit(seed &+ 3))
+        let level: Double = rest + state.height * (1 - rest)
+        let height: Double = min(max(level, 0.02), 1.2)
+
+        let speed: Double = 0.35 + 0.3 * Double(Seeded.unit(seed &+ 11))
+        let phase: Double = 6 * Double(Seeded.unit(seed &+ 13))
+        let wander: CGFloat = reduceMotion ? 0 : CGFloat(sin(clock * speed + phase))
+        let centre: CGFloat = spacing * (CGFloat(index) + 0.5)
+        let offset: CGFloat = spacing * (Seeded.unit(seed &+ 5) - 0.5) * 0.35
+        let x: CGFloat = centre + offset + spacing * 0.12 * wander
+
+        let swell: Double = min(max(state.height, 0), 1)
+        let baseWidth: CGFloat = spacing * (0.62 + 0.3 * Seeded.unit(seed &+ 7))
+        let stretch: CGFloat = CGFloat(0.85 + 0.6 * swell)
+        return FleecePanelShape.Lobe(x: x, height: CGFloat(height), halfWidth: baseWidth * stretch)
     }
 
     // MARK: - Helpers
