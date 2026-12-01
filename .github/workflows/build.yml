@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  XCODE_PATH: /Applications/Xcode_16.4.app
+  XCODEGEN_VERSION: "2.49.0"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+          echo "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+          xcodegen --version
+
+      - name: Generate project
+        run: |
+          set -euo pipefail
+          xcodegen generate
+
+      - name: Build (unsigned, device)
+        run: |
+          set -euo pipefail
+          xcodebuild -project Recorder.xcodeproj -scheme Recorder -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            build 2>&1 | tee build.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Recorder.app"
+          test -d "$APP"
+          mkdir -p ipa-staging/Payload && cp -R "$APP" ipa-staging/Payload/
+          (cd ipa-staging && zip -qr ../Recorder.ipa Payload)
+          unzip -l Recorder.ipa | grep -q 'Payload/Recorder.app/Info.plist'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Recorder-ipa
+          path: Recorder.ipa
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn

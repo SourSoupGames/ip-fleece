@@ -1,0 +1,47 @@
+# Device checklist
+
+Run these on the iPhone after each phase. Use **disposable test recordings**; don't put real ideas in the app until phase 5 passes. Report each check as pass or fail, with notes.
+
+## Phase 1 — Sideload
+- [ ] The IPA from CI signs and installs with Sideloadly, and the app opens.
+- [ ] A second build installs over the top without losing anything (the bundle ID stays the same).
+- [ ] After 7 days (or a forced refresh), re-signing keeps the app and its data.
+
+## Phase 2 — Recorder
+- [ ] The first launch asks for mic permission. If you deny it, the app explains and links to Settings.
+- [ ] One tap records. Pause and resume work. Stop produces a playable file named with the **start** time.
+- [ ] The file is in Files under *On My iPhone → Recorder* straight away.
+- [ ] Built-in mic: the file is genuinely stereo (pan a sound left/right in a DAW and check it). Landscape and portrait both work.
+- [ ] A USB/wired interface is picked up when connected, and a mono interface records mono without errors.
+- [ ] With Bluetooth headphones connected, recording still uses the built-in or wired mic.
+- [ ] A 10+ minute recording with the screen locked: duration is correct, and the audio has no gaps.
+- [ ] A phone call or alarm during recording: the app shows "Interrupted", the partial audio is kept, and resume works.
+- [ ] The level meter moves and the peak indicator responds. The sound suits music: no ducking or pumping.
+
+## Phase 3 — Library and playback
+- [ ] Rows show the title or date, the duration and the size. The "Show dates" toggle works for named and unnamed recordings.
+- [ ] Rename keeps the date and extension. Clearing the title reverts to the date-only name. A duplicate name gets ` (2)`.
+- [ ] Every sort option works. Files copied in or out with the Files app appear after a refresh.
+- [ ] Play, pause and scrub work. Share works. Delete asks first, then actually removes the file.
+- [ ] You can't play while recording. Switching tabs never stops either.
+
+## Phase 4 — Continuous listening
+- [ ] With the screen locked, playback auto-advances through 5 or more recordings.
+- [ ] Shuffle never repeats a track within a cycle. Repeat off, all and one behave as specified. Previous restarts after 3 s, otherwise goes back.
+- [ ] Lock-screen and Control Centre controls work: play/pause, next/previous, seek.
+- [ ] Unplugging headphones pauses playback. Playback over Bluetooth headphones sounds normal.
+- [ ] The preferences (sort, shuffle, repeat, continuous, dates) survive a relaunch.
+
+## Phase 5 — Storage resilience
+- [ ] Choosing an iCloud Drive folder works and survives a relaunch.
+- [ ] New recordings land in that folder, and the local copy is removed only once the transfer succeeds.
+- [ ] In airplane mode, or with the folder unavailable, the app falls back to local storage and shows a warning. The recording is kept and marked pending. Retry works and doesn't duplicate.
+- [ ] Recordings that are only in iCloud show "downloading", then play.
+- [ ] Force-quit mid-recording: on relaunch the working file is preserved and listed (it may not play, which is expected).
+- [ ] Updating the app keeps the recordings, the preferences and the folder choice.
+
+## Phase 6 — Final
+- [ ] The waveform scrolls smoothly, and the battery drain while recording is reasonable.
+- [ ] A library of 200+ files scrolls smoothly.
+- [ ] With the app idle (not recording or playing), there is no background activity or battery use.
+- [ ] A full re-run of phases 2–5.
