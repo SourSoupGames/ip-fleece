@@ -44,9 +44,10 @@ extension Color {
     static let fleeceSurfaceTip = Color(light: UIColor(rgb: 0x7F967F), dark: UIColor(rgb: 0xCAD4C1))
     /// Text and symbols on the panels.
     static let fleeceOnSurface = Color(light: Palette.paper, dark: Palette.forest)
-    static let fleeceOnSurfaceSecondary = Color(light: Palette.paper.withAlphaComponent(0.8), dark: Palette.forest.withAlphaComponent(0.78))
-    /// The pill behind light controls on a panel (pause, mode toggles).
-    static let fleeceOnSurfaceFill = Color(light: Palette.paper.withAlphaComponent(0.85), dark: Palette.forest.withAlphaComponent(0.14))
+    /// Smaller panel text. Paper stays opaque on the Daylight panel: any transparency drops it below 4.5:1.
+    static let fleeceOnSurfaceSecondary = Color(light: Palette.paper, dark: Palette.forest.withAlphaComponent(0.85))
+    /// Glyphs drawn on an `fleeceOnSurface` blob (play/pause, toggles that are on).
+    static let fleeceOnSurfaceInverse = Color(light: Palette.forest, dark: Palette.paper)
 
     /// The tab bar pill and its selected capsule.
     static let fleeceBar = Color(light: UIColor(rgb: 0xDCE2D2), dark: UIColor(rgb: 0x34483F))

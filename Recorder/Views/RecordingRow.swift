@@ -1,65 +1,76 @@
 import SwiftUI
 
-/// A library row (design inspo): a small date line above the title when "Show dates" is on, and a
-/// play/duration capsule with the size beneath it on the right.
+/// A library row (mockup 02): a small blob play button, the title with the date under it, and the
+/// duration and size on the right. The active row is marked by its orange blob, its pause/play glyph, a
+/// bold title and the row highlight, not by colour alone.
 struct RecordingRow: View {
     let recording: Recording
     let showDates: Bool
     let isCurrent: Bool
     let isPlaying: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 44
 
     var body: some View {
-        // At accessibility text sizes the duration capsule goes under the title instead of squeezing it.
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        layout {
-            VStack(alignment: .leading, spacing: 3) {
-                if showDates, let secondary = recording.secondaryText() {
-                    Text(secondary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        HStack(alignment: .center, spacing: 14) {
+            playBlob
+            // At accessibility text sizes the duration goes under the title instead of squeezing it.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(recording.displayTitle())
+                        .font(.fleeceLabel(.body, weight: isCurrent ? .bold : .medium))
+                        .foregroundStyle(Color.fleeceInk)
+                        .lineLimit(2)
+                    if showDates, let secondary = recording.secondaryText() {
+                        Text(secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.fleeceSecondaryInk)
+                    }
+                    availabilityBadge
+                    if case .failed = recording.metadata {
+                        Label("Can't read file", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.fleeceWarning)
+                    }
                 }
-                Text(recording.displayTitle())
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(isCurrent ? Color.red : Color.primary)
-                    .lineLimit(2)
-                availabilityBadge
-                if case .failed = recording.metadata {
-                    Label("Can't read file", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
                 }
-            }
-            if !typeSize.isAccessibilitySize {
-                Spacer(minLength: 8)
-            }
-            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                HStack(spacing: 5) {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.caption2)
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                     Text(durationText)
-                        .font(.subheadline.monospacedDigit())
+                        .font(.fleeceLabel(.subheadline).monospacedDigit())
+                        .foregroundStyle(Color.fleeceInk)
+                    if recording.fileSize > 0 {
+                        Text(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
+                            .font(.caption)
+                            .foregroundStyle(Color.fleeceSecondaryInk)
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .foregroundStyle(isCurrent ? Color.red : Color.primary)
-                .background(Color.red.opacity(isCurrent ? 0.22 : 0.1), in: Capsule())
-                if recording.fileSize > 0 {
-                    Text(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(spokenDetails)
         .accessibilityHint(hint)
+    }
+
+    /// Seeded by the filename, so each row keeps its own slightly different shape.
+    private var playBlob: some View {
+        ZStack {
+            BlobShape(seed: Seeded.seed(recording.filename))
+                .fill(isCurrent ? Color.fleecePlaying : Color.fleeceSage)
+            Image(systemName: isCurrent && isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: blobSize * 0.36, weight: .bold))
+                .foregroundStyle(Color.fleeceInkFixed)
+        }
+        .frame(width: blobSize, height: blobSize)
+        .accessibilityHidden(true)
     }
 
     /// "Playing, 3 minutes, 12 seconds, 4.5 MB" rather than the capsule's "03:12".
@@ -89,15 +100,15 @@ struct RecordingRow: View {
         case .pendingTransfer:
             Label("On this iPhone, waiting to transfer", systemImage: "arrow.up.circle")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.fleeceWarning)
         case .inCloud:
             Label("In iCloud", systemImage: "icloud.and.arrow.down")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.fleeceSecondaryInk)
         case .downloading:
             Label("Downloading…", systemImage: "icloud.and.arrow.down")
                 .font(.caption)
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color.fleeceSecondaryInk)
         }
     }
 

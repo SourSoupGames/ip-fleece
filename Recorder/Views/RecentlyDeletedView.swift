@@ -28,7 +28,11 @@ struct RecentlyDeletedView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.fleeceBackground)
         .environment(\.editMode, $editMode)
+        // The Library hides its bar for its own header; this screen keeps the standard one.
+        .toolbar(.visible, for: .navigationBar)
         .navigationTitle("Recently Deleted")
         .navigationBarTitleDisplayMode(.inline)
         .overlay {

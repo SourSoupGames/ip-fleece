@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Library tab (SPEC §1). Layout follows design inspo: a large "All recordings" title with a count,
-/// month sections when sorted by date, and rows with a play/duration capsule.
+/// The Library tab (SPEC §1, DESIGN §6, mockup 02): "your sounds." with a count and two menus, month
+/// groups when sorted by date, compact rows, and the fleece player panel at the bottom.
 struct LibraryView: View {
     @Environment(RecordingStore.self) private var store
     @Environment(PlaybackEngine.self) private var player
@@ -21,58 +21,36 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
+                libraryHeader
                 storageBanner
                 needsRecoverySection
-                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                    Section {
-                        ForEach(section.items) { recording in
-                            row(for: recording)
-                        }
-                    } header: {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if index == 0 {
-                                countHeader
-                            }
-                            if let title = section.title {
-                                Text(title)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        .textCase(nil)
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.fleeceBackground)
-            .navigationTitle("All recordings")
-            .refreshable {
-                await store.refresh()
-            }
-            .overlay {
+                // A row rather than an overlay, so the header's menus stay usable in an empty library.
                 if store.hasLoaded, store.recordings.isEmpty, !hasBanner, recorder.needsRecovery.isEmpty {
                     ContentUnavailableView {
-                        Label("No recordings", systemImage: "waveform")
+                        Label("No recordings yet", systemImage: "waveform")
                     } description: {
                         Text(store.loadError ?? "Recordings you make appear here. Files copied into On My iPhone → Fleece with the Files app appear after a refresh.")
                     }
+                    .foregroundStyle(Color.fleeceSecondaryInk)
+                    .plainRow()
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    viewMenu
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    storageMenu
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showRecentlyDeleted = true
-                    } label: {
-                        Label("Recently Deleted", systemImage: "trash")
+                ForEach(sections, id: \.id) { section in
+                    Section {
+                        if let title = section.title {
+                            monthHeader(title)
+                        }
+                        ForEach(section.items) { recording in
+                            row(for: recording)
+                        }
                     }
                 }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.fleeceBackground)
+            .toolbar(.hidden, for: .navigationBar)
+            .refreshable {
+                await store.refresh()
             }
             .navigationDestination(isPresented: $showRecentlyDeleted) {
                 RecentlyDeletedView()
@@ -143,11 +121,49 @@ struct LibraryView: View {
         return result
     }
 
-    private var countHeader: some View {
+    private var libraryHeader: some View {
         let count = store.recordings.count
-        return Text("\(count) recording\(count == 1 ? "" : "s")")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 0) {
+                Text("your sounds.")
+                    .font(.fleeceTitle())
+                    .foregroundStyle(Color.fleeceInk)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                viewMenu
+                moreMenu
+            }
+            Text("\(count) little idea\(count == 1 ? "" : "s")")
+                .font(.fleeceLabel(.subheadline))
+                .foregroundStyle(Color.fleeceSecondaryInk)
+        }
+        .padding(.top, 8)
+        .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 10, trailing: 8))
+    }
+
+    private func monthHeader(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(.fleeceLabel(.footnote, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(Color.fleeceSecondaryInk)
+            WobblyLine(seed: Seeded.seed(title))
+                .stroke(Color.fleeceDivider, lineWidth: 1)
+                .frame(height: 2)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .plainRow(insets: EdgeInsets(top: 18, leading: 20, bottom: 4, trailing: 20))
+    }
+
+    private func menuLabel(_ title: String, systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.title3.weight(.medium))
+            .foregroundStyle(Color.fleeceInk)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .accessibilityLabel(title)
     }
 
     private var viewMenu: some View {
@@ -159,7 +175,7 @@ struct LibraryView: View {
             }
             Toggle("Show dates", isOn: $showDates)
         } label: {
-            Label("Sort and view options", systemImage: "line.3.horizontal.decrease.circle")
+            menuLabel("Sort and view options", systemImage: "line.3.horizontal.decrease")
         }
     }
 
@@ -174,7 +190,8 @@ struct LibraryView: View {
         return storage.activeFolder != nil && (store.pendingTransferCount > 0 || store.transferFailure != nil)
     }
 
-    private var storageMenu: some View {
+    /// Storage location and Recently Deleted.
+    private var moreMenu: some View {
         Menu {
             Section(locationDescription) {
                 Button {
@@ -195,8 +212,15 @@ struct LibraryView: View {
                     }
                 }
             }
+            Section {
+                Button {
+                    showRecentlyDeleted = true
+                } label: {
+                    Label("Recently Deleted", systemImage: "trash")
+                }
+            }
         } label: {
-            Label("Storage location", systemImage: "folder")
+            menuLabel("Storage and Recently Deleted", systemImage: "ellipsis")
         }
     }
 
@@ -216,10 +240,10 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Can't open \(folderDisplayName). New recordings are saved on this iPhone and moved there once it's back.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.fleeceWarning)
                     Text(reason)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.fleeceSecondaryInk)
                     HStack {
                         Button("Retry") {
                             Task { await storage.resolve() }
@@ -231,6 +255,8 @@ struct LibraryView: View {
                     .buttonStyle(.bordered)
                 }
                 .padding(.vertical, 4)
+                .foregroundStyle(Color.fleeceInk)
+                .cardRow()
             }
         } else if storage.activeFolder != nil, store.pendingTransferCount > 0 || store.transferFailure != nil {
             Section {
@@ -241,7 +267,7 @@ struct LibraryView: View {
                     if let failure = store.transferFailure {
                         Text(failure)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.fleeceSecondaryInk)
                     }
                     Button("Retry") {
                         Task {
@@ -252,6 +278,8 @@ struct LibraryView: View {
                     .buttonStyle(.bordered)
                 }
                 .padding(.vertical, 4)
+                .foregroundStyle(Color.fleeceInk)
+                .cardRow()
             }
         }
     }
@@ -261,47 +289,65 @@ struct LibraryView: View {
     private var needsRecoverySection: some View {
         if !recorder.needsRecovery.isEmpty {
             Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Needs recovery", systemImage: "exclamationmark.triangle")
+                        .font(.fleeceLabel(.headline, weight: .semibold))
+                        .foregroundStyle(Color.fleeceWarning)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("These recordings were interrupted before they were finished. Their audio is kept in app storage.")
+                        .font(.caption)
+                        .foregroundStyle(Color.fleeceSecondaryInk)
+                }
+                .plainRow(insets: EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
                 ForEach(recorder.needsRecovery, id: \.self) { url in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(url.lastPathComponent)
-                                .font(.body.weight(.semibold))
+                                .font(.fleeceLabel(.body, weight: .semibold))
+                                .foregroundStyle(Color.fleeceInk)
                                 .lineLimit(2)
                             Text("May not play. Share it to keep a copy elsewhere.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.fleeceSecondaryInk)
                         }
                         Spacer(minLength: 8)
                         ShareLink(item: url) {
                             Image(systemName: "square.and.arrow.up")
+                                .frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Share \(url.lastPathComponent)")
                     }
+                    .cardRow()
                 }
-            } header: {
-                Label("Needs recovery", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .textCase(nil)
-            } footer: {
-                Text("These recordings were interrupted before they were finished. Their audio is kept in app storage.")
             }
         }
     }
 
     // MARK: - Rows
 
-    @ViewBuilder
     private func row(for recording: Recording) -> some View {
-        if renameTarget?.id == recording.id {
-            TextField(recording.displayTitle(), text: $renameText)
-                .focused($isRenameFocused)
-                .submitLabel(.done)
-                .onSubmit { finishRename() }
-                .onAppear { isRenameFocused = true }
-                .accessibilityLabel("Title")
-        } else {
-            playRow(for: recording)
+        let isCurrent = player.current?.id == recording.id
+        return Group {
+            if renameTarget?.id == recording.id {
+                TextField(recording.displayTitle(), text: $renameText)
+                    .font(.fleeceLabel(.body, weight: .medium))
+                    .foregroundStyle(Color.fleeceInk)
+                    .focused($isRenameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { finishRename() }
+                    .onAppear { isRenameFocused = true }
+                    .accessibilityLabel("Title")
+                    .padding(.vertical, 14)
+            } else {
+                playRow(for: recording)
+            }
         }
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(isCurrent ? Color.fleeceRowHighlight : Color.clear)
+                .padding(.horizontal, 8)
+        )
+        .listRowSeparatorTint(Color.fleeceDivider)
     }
 
     private func playRow(for recording: Recording) -> some View {
@@ -432,5 +478,25 @@ struct LibraryView: View {
                 message = "Couldn't delete “\(recording.displayTitle())”. It's still in the library. \(error.localizedDescription)"
             }
         }
+    }
+}
+
+private extension View {
+    /// A list row with no background or separator, for headers and notes.
+    func plainRow(insets: EdgeInsets? = nil) -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(insets)
+    }
+
+    /// A soft rounded card behind a banner row.
+    func cardRow() -> some View {
+        listRowBackground(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color.fleeceRowHighlight)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+        )
+        .listRowSeparator(.hidden)
     }
 }
