@@ -58,6 +58,8 @@ extension Color {
     static let fleeceSage = Color(uiColor: Palette.sage)
     static let fleeceInkFixed = Color(uiColor: Palette.ink)
     static let fleeceWarning = Color(light: UIColor(rgb: 0xA2531F), dark: Palette.orange)
+    /// Heart red is too light for text on paper (2.9:1) and too dark on forest, so error text shifts.
+    static let fleeceErrorText = Color(light: UIColor(rgb: 0xB8322A), dark: UIColor(rgb: 0xFF7A6E))
 }
 
 extension Font {

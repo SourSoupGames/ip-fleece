@@ -1,16 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// The Record screen (SPEC §1). Layout follows design inspo: a large thin timer with dimmed leading
-/// zeros, a level meter in the middle, and a ringed record/stop button at the bottom.
+/// The Record screen (SPEC §1, DESIGN §5, mockup 01): wordmark, state, a large timer, the gnome, and the
+/// fleece recording panel whose top edge is the live waveform. One tap records.
 struct RecordView: View {
     @Environment(RecorderEngine.self) private var engine
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isTabVisible) private var isTabVisible
     @Environment(\.openURL) private var openURL
     @AppStorage("showAudioDebug") private var showDebug = false
-    @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 68
-    @ScaledMetric(relativeTo: .title2) private var pauseButtonSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 76
+
+    /// Room above the panel controls for the lobes.
+    static let lobeHeight: CGFloat = 92
 
     /// Meters poll only while a take is active, the tab is on screen and the app is in the foreground.
     private var metersShouldRun: Bool {
@@ -18,47 +20,32 @@ struct RecordView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                StateChip(state: engine.state)
-                    .padding(.top, 8)
-
+        VStack(spacing: 0) {
+            header
+            VStack(spacing: 10) {
+                StateLabel(state: engine.state)
                 timer
-                    .padding(.top, 20)
-
-                Spacer(minLength: 24)
-
-                meterSection
-
-                if showDebug {
-                    DebugReadout(route: engine.route, recorderChannels: engine.recorderChannelCount)
-                        .padding(.top, 20)
-                }
-
-                Spacer(minLength: 24)
-
                 messages
-                    .padding(.bottom, 16)
-
-                controls
-                    .padding(.bottom, 24)
             }
             .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity)
-            .background(Color.fleeceBackground)
-            .navigationTitle("Record")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showDebug.toggle()
-                    } label: {
-                        Image(systemName: showDebug ? "info.circle.fill" : "info.circle")
-                    }
-                    .accessibilityLabel(showDebug ? "Hide audio debug info" : "Show audio debug info")
-                }
+            .padding(.top, 8)
+            // Calm space; the gnome shrinks first when text or messages need the room, and never
+            // overlaps the timer or the controls.
+            GnomeArt(isRecording: engine.state == .recording && metersShouldRun)
+                .frame(maxWidth: .infinity, maxHeight: 300)
+                .layoutPriority(-1)
+                .padding(.horizontal, 56)
+                .padding(.vertical, 8)
+            if showDebug {
+                DebugReadout(route: engine.route, recorderChannels: engine.recorderChannelCount)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 8)
             }
+            Spacer(minLength: 0)
+            panel
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.fleeceBackground)
         .task(id: metersShouldRun) {
             guard metersShouldRun else { return }
             while !Task.isCancelled {
@@ -80,36 +67,43 @@ struct RecordView: View {
 
     // MARK: - Sections
 
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("fleece.")
+                .font(.fleeceTitle())
+                .foregroundStyle(Color.fleeceInk)
+                .accessibilityLabel("Fleece")
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button {
+                showDebug.toggle()
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(showDebug ? Color.fleeceInk : Color.fleeceSecondaryInk)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FleecePressStyle())
+            .accessibilityLabel(showDebug ? "Hide audio debug info" : "Show audio debug info")
+        }
+        .padding(.leading, 24)
+        .padding(.trailing, 12)
+        .padding(.top, 8)
+    }
+
     private var timer: some View {
         let text = ElapsedTimeFormat.string(engine.elapsed)
         let dimCount = ElapsedTimeFormat.dimmedPrefixLength(text)
         var dim = AttributedString(String(text.prefix(dimCount)))
-        dim.foregroundColor = Color(uiColor: .tertiaryLabel)
-        let bright = AttributedString(String(text.dropFirst(dimCount)))
+        dim.foregroundColor = Color.fleeceSecondaryInk.opacity(0.45)
+        var bright = AttributedString(String(text.dropFirst(dimCount)))
+        bright.foregroundColor = Color.fleeceInk
         return Text(dim + bright)
-            .font(.system(size: timerSize, weight: .thin).monospacedDigit())
+            .font(.system(size: timerSize, weight: .light, design: .rounded).monospacedDigit())
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .accessibilityLabel("Elapsed time \(text)")
-    }
-
-    private var meterSection: some View {
-        let channels = engine.recorderChannelCount ?? 2
-        let levels = engine.levels.count == channels
-            ? engine.levels
-            : Array(repeating: ChannelLevel(), count: channels)
-        return VStack(spacing: 12) {
-            LevelMeterView(levels: levels)
-                .opacity(engine.state.isTakeActive ? 1 : 0.4)
-            if let channelCount = engine.recorderChannelCount {
-                Text(channelCount >= 2 ? "Stereo" : "Mono")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.quaternary, in: Capsule())
-            }
-        }
     }
 
     @ViewBuilder
@@ -117,8 +111,9 @@ struct RecordView: View {
         VStack(spacing: 10) {
             if engine.permission == .denied {
                 VStack(spacing: 8) {
-                    Text("Microphone access is off. Recorder needs it to record. Turn it on in Settings.")
-                        .font(.callout)
+                    Text("Microphone access is off. Fleece needs it to record. Turn it on in Settings.")
+                        .font(.fleeceLabel(.callout))
+                        .foregroundStyle(Color.fleeceInk)
                         .multilineTextAlignment(.center)
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -130,28 +125,63 @@ struct RecordView: View {
             }
             if case .error(let message) = engine.state {
                 Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                    .font(.fleeceLabel(.callout))
+                    .foregroundStyle(Color.fleeceErrorText)
                     .multilineTextAlignment(.center)
             } else if let status = engine.statusMessage {
                 Text(status)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(.fleeceLabel(.callout))
+                    .foregroundStyle(Color.fleeceSecondaryInk)
                     .multilineTextAlignment(.center)
             }
             if !engine.needsRecovery.isEmpty {
                 let count = engine.needsRecovery.count
                 Label("\(count) recording\(count == 1 ? "" : "s") need\(count == 1 ? "s" : "") recovery (listed in the Library)",
                       systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .font(.fleeceLabel(.footnote))
+                    .foregroundStyle(Color.fleeceWarning)
             }
         }
         .frame(maxWidth: .infinity)
     }
 
+    private var panel: some View {
+        VStack(spacing: 18) {
+            meterSection
+            controls
+        }
+        .foregroundStyle(Color.fleeceOnSurface)
+        .padding(.horizontal, 20)
+        .padding(.top, Self.lobeHeight + 12)
+        .padding(.bottom, 18)
+        .background(
+            LiveFleecePanel(history: engine.waveform, isLive: engine.state == .recording && metersShouldRun,
+                            lobeHeight: Self.lobeHeight, settlingSince: nil)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    private var meterSection: some View {
+        let channels = engine.recorderChannelCount ?? 2
+        let levels = engine.levels.count == channels
+            ? engine.levels
+            : Array(repeating: ChannelLevel(), count: channels)
+        return HStack(spacing: 12) {
+            LevelMeterView(levels: levels, isActive: engine.state.isTakeActive)
+            if let channelCount = engine.recorderChannelCount {
+                Text(channelCount >= 2 ? "Stereo" : "Mono")
+                    .font(.fleeceLabel(.caption, weight: .semibold))
+                    .foregroundStyle(Color.fleeceOnSurfaceInverse)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.fleeceOnSurface, in: Capsule())
+            }
+        }
+    }
+
     private var controls: some View {
-        HStack {
+        HStack(alignment: .top) {
             pauseResumeButton
                 .frame(maxWidth: .infinity)
             RecordButton(isRecording: isStopMode, isEnabled: mainButtonEnabled) {
@@ -190,12 +220,10 @@ struct RecordView: View {
         Button {
             if canPause { engine.pause() } else if canResume { engine.resume() }
         } label: {
-            Image(systemName: canPause ? "pause.fill" : "play.fill")
-                .font(.title2)
-                .frame(width: pauseButtonSize, height: pauseButtonSize)
-                .background(.quaternary, in: Circle())
+            ControlBlob(systemImage: canPause ? "pause.fill" : "play.fill", title: canPause ? "Pause" : "Resume",
+                        fill: Color.fleeceOnSurface, glyph: Color.fleeceOnSurfaceInverse, seed: 52, size: 60)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FleecePressStyle())
         .opacity(canPause || canResume ? 1 : 0)
         .disabled(!(canPause || canResume))
         .accessibilityLabel(canPause ? "Pause" : "Resume")
@@ -204,20 +232,19 @@ struct RecordView: View {
 
 // MARK: - Components
 
-private struct StateChip: View {
+/// The recording state, always truthful: never "Recording" unless a take is being captured.
+private struct StateLabel: View {
     let state: RecorderState
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
+                .frame(width: 9, height: 9)
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.fleeceLabel(.headline, weight: .medium))
+                .foregroundStyle(Color.fleeceSecondaryInk)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.quaternary, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 
@@ -236,59 +263,96 @@ private struct StateChip: View {
 
     private var color: Color {
         switch state {
-        case .recording: return .red
-        case .paused, .interrupted: return .orange
-        case .error: return .red
-        case .preparing, .finalising: return .yellow
-        case .idle: return .secondary
+        case .recording: return .fleeceRecord
+        case .paused, .interrupted: return .fleeceWarning
+        case .error: return .fleeceErrorText
+        case .preparing, .finalising: return Color(uiColor: Palette.buttercup)
+        case .idle: return .fleeceSecondaryInk
         }
     }
 }
 
+/// A blob button face with its label underneath, inside the button so the label is tappable too.
+private struct ControlBlob: View {
+    let systemImage: String
+    let title: String
+    let fill: Color
+    let glyph: Color
+    let seed: UInt64
+    let size: CGFloat
+    @ScaledMetric(relativeTo: .title2) private var scale: CGFloat = 1
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                BlobShape(seed: seed)
+                    .fill(fill)
+                Image(systemName: systemImage)
+                    .font(.system(size: size * scale * 0.36, weight: .bold))
+                    .foregroundStyle(glyph)
+            }
+            .frame(width: size * scale, height: size * scale)
+            Text(title)
+                .font(.fleeceLabel(.subheadline, weight: .semibold))
+                .foregroundStyle(Color.fleeceOnSurface)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// The red record/stop blob: a white dot to record, a white square to stop.
 private struct RecordButton: View {
     let isRecording: Bool
     let isEnabled: Bool
     let action: () -> Void
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 92
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle()
-                    .strokeBorder(Color.primary.opacity(0.85), lineWidth: 4)
-                    .frame(width: 80, height: 80)
-                if isRecording {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.red)
-                        .frame(width: 32, height: 32)
-                } else {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 66, height: 66)
+            VStack(spacing: 8) {
+                ZStack {
+                    BlobShape(seed: 51, wobble: 0.1)
+                        .fill(Color.fleeceRecord)
+                    if isRecording {
+                        RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
+                            .fill(Color.white)
+                            .frame(width: size * 0.32, height: size * 0.32)
+                    } else {
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: size * 0.3, height: size * 0.3)
+                    }
                 }
+                .frame(width: size, height: size)
+                Text(isRecording ? "Stop" : "Record")
+                    .font(.fleeceLabel(.headline, weight: .semibold))
+                    .foregroundStyle(Color.fleeceOnSurface)
             }
-            .contentShape(Circle())
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FleecePressStyle())
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.4)
+        .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(isRecording ? "Stop and save" : "Record")
     }
 }
 
 private struct LevelMeterView: View {
     let levels: [ChannelLevel]
+    let isActive: Bool
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 14
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 7) {
             ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
                 HStack(spacing: 8) {
                     Text(label(for: index))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(.fleeceLabel(.caption, weight: .semibold).monospaced())
+                        .foregroundStyle(Color.fleeceOnSurfaceSecondary)
                         .frame(width: labelWidth)
                     MeterBar(level: level)
-                        .frame(height: 10)
+                        .frame(height: 8)
+                        .opacity(isActive ? 1 : 0.55)
                 }
             }
         }
@@ -315,6 +379,7 @@ private struct LevelMeterView: View {
     }
 }
 
+/// Average fill, a lighter peak, and a peak-hold marker that turns red at clipping.
 private struct MeterBar: View {
     let level: ChannelLevel
 
@@ -322,24 +387,66 @@ private struct MeterBar: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
+                Capsule().fill(Color.fleeceOnSurface.opacity(0.22))
                 Capsule()
-                    .fill(Color.red.opacity(0.35))
+                    .fill(Color.fleeceOnSurface.opacity(0.45))
                     .frame(width: width * CGFloat(level.peak))
                 Capsule()
-                    .fill(Color.red)
+                    .fill(Color.fleeceOnSurface)
                     .frame(width: width * CGFloat(level.average))
-                Rectangle()
-                    .fill(level.hold >= 0.98 ? Color.red : Color.primary)
-                    .frame(width: 2)
-                    .offset(x: max(0, width * CGFloat(level.hold) - 2))
+                Capsule()
+                    .fill(level.hold >= 0.98 ? Color.fleeceRecord : Color.fleeceOnSurface)
+                    .frame(width: 3)
+                    .offset(x: max(0, width * CGFloat(level.hold) - 3))
                     .opacity(level.hold > 0 ? 1 : 0)
             }
         }
     }
 }
 
-/// Behind the toggle in the toolbar, so stereo can be verified on the phone.
+/// The supplied gnome artwork (DESIGN §4), never redrawn. Nothing shows until `gnome.png` is bundled.
+/// Optional `gnome-2.png`, `gnome-3.png` frames give a 5 fps line boil while recording; `gnome-dark.png`
+/// is used in dark mode, otherwise the gnome stands on a pale blob so his black ink stays visible.
+private struct GnomeArt: View {
+    let isRecording: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let frames = ["gnome", "gnome-2", "gnome-3"].compactMap { UIImage(named: $0) }
+    private static let darkFrame = UIImage(named: "gnome-dark")
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        let boils = isRecording && !reduceMotion && Self.frames.count > 1 && !(isDark && Self.darkFrame != nil)
+        Group {
+            // The timer only exists while boiling, so an idle screen does no periodic work.
+            if boils {
+                TimelineView(.periodic(from: .now, by: 0.2)) { context in
+                    let index = Int(context.date.timeIntervalSinceReferenceDate / 0.2) % Self.frames.count
+                    artwork(Self.frames[index], isDark: isDark)
+                }
+            } else if let still = isDark ? (Self.darkFrame ?? Self.frames.first) : Self.frames.first {
+                artwork(still, isDark: isDark)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func artwork(_ image: UIImage, isDark: Bool) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .background {
+                if isDark && Self.darkFrame == nil {
+                    BlobShape(seed: 41, wobble: 0.12)
+                        .fill(Color(uiColor: Palette.paper))
+                        .padding(-28)
+                }
+            }
+    }
+}
+
+/// Behind the toggle in the header, so stereo can be verified on the phone.
 private struct DebugReadout: View {
     let route: RouteInfo?
     let recorderChannels: Int?
@@ -349,7 +456,7 @@ private struct DebugReadout: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Audio route")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.fleeceSecondaryInk)
             if let route {
                 row("Input", "\(route.inputName) (\(route.inputPortType))")
                 row("Channels", "\(route.channelCount) in, \(recorderChannels.map { "\($0)" } ?? "–") to file")
@@ -361,14 +468,15 @@ private struct DebugReadout: View {
             } else {
                 Text("Start a recording to read the active audio route.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.fleeceSecondaryInk)
             }
             row("App", Self.versionText)
         }
         .font(.caption.monospaced())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(Color.fleeceInk)
+        .background(Color.fleeceRowHighlight, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private static var versionText: String {
@@ -381,7 +489,7 @@ private struct DebugReadout: View {
     private func row(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(name)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.fleeceSecondaryInk)
                 .frame(width: nameWidth, alignment: .leading)
             Text(value)
                 .textSelection(.enabled)

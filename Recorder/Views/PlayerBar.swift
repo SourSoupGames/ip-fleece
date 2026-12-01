@@ -9,11 +9,15 @@ struct PlayerBar: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// While dragging, the scrubber shows this instead of the live position.
     @State private var dragPosition: TimeInterval?
+    @State private var waveform = LobeHistory()
+    /// Set when playback pauses; the lobes sink back to rest from then.
+    @State private var settlingSince: Date?
+    @State private var isSettling = false
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
     @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 62
 
     /// Room above the panel content for the lobes.
-    static let lobeHeight: CGFloat = 40
+    static let lobeHeight: CGFloat = 48
 
     private var isOnScreen: Bool {
         isTabVisible && scenePhase == .active
@@ -33,8 +37,49 @@ struct PlayerBar: View {
         .padding(.horizontal, 20)
         .padding(.top, Self.lobeHeight + 6)
         .padding(.bottom, 14)
-        .background(FleecePanelFill(lobeHeight: Self.lobeHeight))
+        .background(
+            LiveFleecePanel(history: waveform, isLive: (player.isPlaying || isSettling) && isOnScreen,
+                            lobeHeight: Self.lobeHeight, settlingSince: settlingSince)
+        )
         .padding(.horizontal, 12)
+        .task(id: player.isPlaying && isOnScreen) {
+            await sampleLevels()
+        }
+        .onChange(of: player.isPlaying) { _, isPlaying in
+            if isPlaying {
+                // Fresh energy after a pause; the settled lobes don't jump back up.
+                settlingSince = nil
+                isSettling = false
+                waveform.reset()
+            } else {
+                settlingSince = Date()
+                isSettling = true
+            }
+        }
+        .task(id: isSettling) {
+            guard isSettling else { return }
+            do {
+                try await Task.sleep(for: .seconds(LiveFleecePanel.settleTime * 5))
+            } catch {
+                return
+            }
+            isSettling = false
+        }
+    }
+
+    /// About 20 readings a second while playing on screen. The playback clock never depends on this.
+    private func sampleLevels() async {
+        guard player.isPlaying, isOnScreen else { return }
+        while !Task.isCancelled {
+            if let level = player.meterLevel() {
+                waveform.add(level, at: Date().timeIntervalSinceReferenceDate)
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return
+            }
+        }
     }
 
     // MARK: - Header

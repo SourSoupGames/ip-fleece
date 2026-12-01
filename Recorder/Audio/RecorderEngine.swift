@@ -79,6 +79,8 @@ final class RecorderEngine {
     /// From `recorder.currentTime`, which excludes paused time.
     private(set) var elapsed: TimeInterval = 0
     private(set) var levels: [ChannelLevel] = []
+    /// Recent loudness for the connected waveform. Frozen while paused, cleared when a take ends.
+    private(set) var waveform = LobeHistory()
     /// The route the session actually delivered for the current or last take.
     private(set) var route: RouteInfo?
     /// Channel count of the file being written (2 only when stereo was verified).
@@ -204,6 +206,7 @@ final class RecorderEngine {
             take = ActiveTake(workingURL: url, startDate: startDate, destination: destination)
             recorderChannelCount = channels
             levels = Array(repeating: ChannelLevel(), count: channels)
+            waveform.reset()
             elapsed = 0
             state = .recording
             log.info("Recording \(url.lastPathComponent, privacy: .public), \(channels) ch")
@@ -277,6 +280,8 @@ final class RecorderEngine {
             next[channel] = ChannelLevel(average: average, peak: peak, hold: hold)
         }
         levels = next
+        let loudest = next.map(\.average).max() ?? 0
+        waveform.add(Double(loudest), at: Date().timeIntervalSinceReferenceDate)
     }
 
     // MARK: - Finalising
@@ -336,6 +341,8 @@ final class RecorderEngine {
         self.take = nil
         session.deactivate()
         levels = levels.map { _ in ChannelLevel() }
+        // Idle must never look like recording (DESIGN §7).
+        waveform.reset()
 
         let prefix = note.map { $0 + " " } ?? ""
         switch outcome {
