@@ -31,7 +31,7 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 ### Library
 - Lists the audio files in the active storage folder, plus any local recordings that are pending transfer or recovery (clearly marked).
 - Each row shows the display name, duration and size, with the date as secondary text when "Show dates" is on. Unnamed recordings always show their date as the title. Dates show to the minute on a 24-hour clock in every locale.
-- Tapping a row that isn't the active recording plays it from the start and makes it active. Tapping the active row (playing or paused) opens an inline rename and doesn't change playback. A second tap on a row within about 0.5 s is ignored, so a double-tap doesn't open rename. Play/pause is in the player bar. Rename, share and delete are also in a context menu or swipe actions.
+- Tapping a row that isn't the active recording plays it from the start and makes it active. On the active row, the play button (or anywhere outside the title) pauses and resumes; tapping its **title** opens an inline rename and doesn't change playback. A title tap within about 0.5 s of starting playback is ignored, so a double-tap doesn't open rename. Play/pause is also in the player bar. Rename, share and delete are also in a context menu or swipe actions.
 - Sort options: date (newest/oldest), name, duration, size. The default is newest first.
 - Delete moves the file into **Recently Deleted** (no confirmation, because it can be undone). A toolbar button at the top right of the Library opens it. There the user selects recordings, then restores them or deletes them permanently; permanent deletion needs a confirmation. Recently Deleted is never emptied automatically. Never delete an active recording or a recovery file through an ordinary library action.
 - Pull to refresh, plus automatic refresh on returning to the foreground and after record, rename, delete and transfer.
@@ -40,13 +40,13 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 - A persistent player bar shows the title, play/pause, previous/next, elapsed/total time, a scrubber, and the shuffle, repeat and continuous toggles.
 
 ### Persisted preferences (`@AppStorage`)
-Sort order, Show dates, continuous playback, shuffle, repeat mode, and the external folder bookmark. The playback queue and position persist only while the process is alive.
+Sort order, Show dates, continuous playback, shuffle, repeat mode, appearance, and the external folder bookmark. The playback queue and position persist only while the process is alive.
 
 ### Info
-A leaf button on the Record screen opens a thank-you note. Its letters are physics bodies: they hang together on springs and lean with tilt, a shake scatters them under gravity, and a finger pushes them around. VoiceOver reads the note, and buttons do what the shake does.
+A leaf button on the Record screen opens a full-screen thank-you note (it can't be swiped away). Its letters are physics bodies: they jiggle on springs with a hand-drawn boil and lean with tilt; a shake scatters them under gravity, shaking again or a double tap puts them back, and a finger pushes them around. VoiceOver reads the note and has named actions for scatter and put back.
 
 ### UI
-The Fleece visual design (`Fleece-design/DESIGN.md`, local): native controls with the Fleece palette, system fonts (rounded labels, serif titles), SF Symbols for functional icons, Dynamic Type, automatic light/dark appearance. Motion is spring-based, with a subtle tilt sway on the Record screen and the Library title. Reduce Motion turns the decorative motion off.
+The Fleece visual design (`Fleece-design/DESIGN.md`, local): native controls with the Fleece palette, system fonts (rounded labels, serif titles), SF Symbols for functional icons, Dynamic Type. Appearance is Daylight, Nightfall or Match System, chosen in the Library's "•••" menu (persisted as `appearance`). The recorder panel is moss and the player panel sage in both. Motion is spring-based and rubbery: moving the phone makes the Record screen and the Library title lag and wobble back, buttons squash, tabs spring across, and the record button swells with your voice. Reduce Motion turns the decorative motion off.
 
 ## 2. Recording format and stereo
 

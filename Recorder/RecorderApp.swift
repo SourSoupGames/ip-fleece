@@ -41,6 +41,7 @@ final class AppServices {
 @main
 struct RecorderApp: App {
     @State private var services = AppServices()
+    @AppStorage("appearance") private var appearance: AppearancePreference = .system
 
     var body: some Scene {
         WindowGroup {
@@ -50,16 +51,19 @@ struct RecorderApp: App {
                 .environment(services.store)
                 .environment(services.storage)
                 .environment(services.motion)
+                .preferredColorScheme(appearance.colorScheme)
         }
     }
 }
 
-private enum AppTab: Hashable {
+enum AppTab: Hashable {
     case record, library
 }
 
 /// Two tabs (SPEC §1). Both screens stay alive in a ZStack, so switching never recreates them or
-/// touches the engines; the hidden one gets `isTabVisible == false` and stops its timers.
+/// touches the engines; the hidden one gets `isTabVisible == false` and stops its timers. Each screen
+/// draws the tab bar in its own bottom inset: a NavigationStack doesn't pass an outer inset on to its
+/// content, which left the Library's player under the bar.
 ///
 /// `followStorage()` points the library at the active folder: the external one when it's reachable,
 /// otherwise `Documents/` (the fallback in SPEC §5).
@@ -68,15 +72,13 @@ private struct RootView: View {
     @Environment(RecordingStore.self) private var store
     @Environment(StorageSettings.self) private var storage
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: AppTab = .record
 
     var body: some View {
         ZStack {
-            screen(.record) { RecordView() }
-            screen(.library) { LibraryView() }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            FleeceTabBar(selection: $tab)
+            screen(.record) { RecordView(tabBar: FleeceTabBar(selection: $tab)) }
+            screen(.library) { LibraryView(tabBar: FleeceTabBar(selection: $tab)) }
         }
         .background(Color.fleeceBackground.ignoresSafeArea())
         .tint(Color.fleeceSecondaryInk)
@@ -117,17 +119,19 @@ private struct RootView: View {
 
     private func screen<Content: View>(_ which: AppTab, @ViewBuilder content: () -> Content) -> some View {
         let isVisible = tab == which
+        // The outgoing screen slides away and the incoming one springs in with a little overshoot.
+        let slide: CGFloat = reduceMotion || isVisible ? 0 : (which == .record ? -48 : 48)
         return content()
             .environment(\.isTabVisible, isVisible)
             .opacity(isVisible ? 1 : 0)
-            .scaleEffect(isVisible ? 1 : 0.985)
+            .offset(x: slide)
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)
     }
 }
 
 /// The pill tab bar (mockups 01 and 02). The selected capsule slides between items on a spring.
-private struct FleeceTabBar: View {
+struct FleeceTabBar: View {
     @Binding var selection: AppTab
     @Namespace private var namespace
 
@@ -146,7 +150,7 @@ private struct FleeceTabBar: View {
     private func item(_ tab: AppTab, title: String, systemImage: String) -> some View {
         let isSelected = selection == tab
         return Button {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.68)) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) {
                 selection = tab
             }
         } label: {

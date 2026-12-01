@@ -4,6 +4,7 @@ import UIKit
 /// The Record screen (SPEC §1, DESIGN §5, mockup 01): wordmark, state, a large timer, the gnome, and the
 /// fleece recording panel whose top edge is the live waveform. One tap records.
 struct RecordView: View {
+    let tabBar: FleeceTabBar
     @Environment(RecorderEngine.self) private var engine
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isTabVisible) private var isTabVisible
@@ -26,20 +27,37 @@ struct RecordView: View {
         scenePhase == .active && isTabVisible && !reduceMotion
     }
 
+    private var waveformMode: LiveFleecePanel.Mode {
+        guard scenePhase == .active, isTabVisible else { return .frozen }
+        switch engine.state {
+        case .recording: return .live
+        // DESIGN §7: a paused take freezes its recent shape.
+        case .paused, .interrupted: return .frozen
+        default: return .settling
+        }
+    }
+
+    /// The live left/right input levels (mono drives both sides).
+    private var inputLevels: (left: Double, right: Double) {
+        let left = Double(engine.levels.first?.average ?? 0)
+        let right = engine.levels.count > 1 ? Double(engine.levels[1].average) : left
+        return (left, right)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 10) {
                 StateLabel(state: engine.state)
                     .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.6), value: engine.state)
-                    .sway(motion.tilt, depth: 6)
+                    .sway(motion.jolt, depth: 10)
                 timer
                     .phaseAnimator([1.0, 1.07, 1.0], trigger: engine.state == .recording) { content, scale in
                         content.scaleEffect(reduceMotion ? 1 : scale)
                     } animation: { _ in
                         .spring(response: 0.22, dampingFraction: 0.5)
                     }
-                    .sway(motion.tilt, depth: 9)
+                    .sway(motion.jolt, depth: 16)
                 messages
             }
             .padding(.horizontal, 24)
@@ -47,7 +65,7 @@ struct RecordView: View {
             // Calm space; the gnome shrinks first when text or messages need the room, and never
             // overlaps the timer or the controls.
             GnomeArt(isRecording: engine.state == .recording && metersShouldRun)
-                .sway(motion.tilt, depth: 14)
+                .sway(motion.jolt, depth: 26)
                 .frame(maxWidth: .infinity, maxHeight: 300)
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
@@ -62,8 +80,12 @@ struct RecordView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.fleeceBackground)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            tabBar
+        }
         .motionSway(motion, isActive: swayIsActive)
-        .sheet(isPresented: $showInfo) {
+        // Full screen, so dragging the letters can't swipe the page away.
+        .fullScreenCover(isPresented: $showInfo) {
             InfoView()
         }
         .task(id: metersShouldRun) {
@@ -94,7 +116,7 @@ struct RecordView: View {
                 .foregroundStyle(Color.fleeceInk)
                 .accessibilityLabel("Fleece")
                 .accessibilityAddTraits(.isHeader)
-                .sway(motion.tilt, depth: 4)
+                .sway(motion.jolt, depth: 7)
             Spacer()
             Button {
                 showInfo = true
@@ -182,13 +204,12 @@ struct RecordView: View {
             meterSection
             controls
         }
-        .foregroundStyle(Color.fleeceOnSurface)
+        .foregroundStyle(PanelPalette.recorder.text)
         .padding(.horizontal, 20)
         .padding(.top, Self.lobeHeight + 12)
         .padding(.bottom, 18)
         .background(
-            LiveFleecePanel(history: engine.waveform, isLive: engine.state == .recording && metersShouldRun,
-                            lobeHeight: Self.lobeHeight, settlingSince: nil)
+            LiveFleecePanel(palette: .recorder, lobeHeight: Self.lobeHeight, mode: waveformMode, input: inputLevels)
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
@@ -204,10 +225,10 @@ struct RecordView: View {
             if let channelCount = engine.recorderChannelCount {
                 Text(channelCount >= 2 ? "Stereo" : "Mono")
                     .font(.fleeceLabel(.caption, weight: .semibold))
-                    .foregroundStyle(Color.fleeceOnSurfaceInverse)
+                    .foregroundStyle(PanelPalette.recorder.controlGlyph)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color.fleeceOnSurface, in: Capsule())
+                    .background(PanelPalette.recorder.controlFill, in: Capsule())
             }
         }
     }
@@ -216,7 +237,8 @@ struct RecordView: View {
         HStack(alignment: .top) {
             pauseResumeButton
                 .frame(maxWidth: .infinity)
-            RecordButton(isRecording: isStopMode, isEnabled: mainButtonEnabled) {
+            RecordButton(isRecording: isStopMode, isEnabled: mainButtonEnabled,
+                         level: engine.state == .recording ? max(inputLevels.left, inputLevels.right) : 0) {
                 if isStopMode {
                     engine.stop()
                 } else {
@@ -253,7 +275,8 @@ struct RecordView: View {
             if canPause { engine.pause() } else if canResume { engine.resume() }
         } label: {
             ControlBlob(systemImage: canPause ? "pause.fill" : "play.fill", title: canPause ? "Pause" : "Resume",
-                        fill: Color.fleeceOnSurface, glyph: Color.fleeceOnSurfaceInverse, seed: 52, size: 60)
+                        fill: PanelPalette.recorder.controlFill, glyph: PanelPalette.recorder.controlGlyph,
+                        seed: 52, size: 60)
         }
         .buttonStyle(FleecePressStyle())
         .opacity(canPause || canResume ? 1 : 0)
@@ -326,18 +349,25 @@ private struct ControlBlob: View {
             .frame(width: size * scale, height: size * scale)
             Text(title)
                 .font(.fleeceLabel(.subheadline, weight: .semibold))
-                .foregroundStyle(Color.fleeceOnSurface)
+                .foregroundStyle(PanelPalette.recorder.text)
         }
         .contentShape(Rectangle())
     }
 }
 
-/// The red record/stop blob: a white dot to record, a white square to stop.
+/// The red record/stop blob: a white dot to record, a white square to stop. While recording it swells
+/// a little with the input level, on a bouncy spring.
 private struct RecordButton: View {
     let isRecording: Bool
     let isEnabled: Bool
+    let level: Double
     let action: () -> Void
     @ScaledMetric(relativeTo: .title) private var size: CGFloat = 92
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pulse: CGFloat {
+        reduceMotion ? 1 : 1 + 0.12 * CGFloat(BlobSimulator.height(forMeter: level))
+    }
 
     var body: some View {
         Button(action: action) {
@@ -356,9 +386,11 @@ private struct RecordButton: View {
                     }
                 }
                 .frame(width: size, height: size)
+                .scaleEffect(pulse)
+                .animation(.spring(response: 0.25, dampingFraction: 0.45), value: pulse)
                 Text(isRecording ? "Stop" : "Record")
                     .font(.fleeceLabel(.headline, weight: .semibold))
-                    .foregroundStyle(Color.fleeceOnSurface)
+                    .foregroundStyle(PanelPalette.recorder.text)
             }
             .contentShape(Rectangle())
         }
@@ -380,7 +412,7 @@ private struct LevelMeterView: View {
                 HStack(spacing: 8) {
                     Text(label(for: index))
                         .font(.fleeceLabel(.caption, weight: .semibold).monospaced())
-                        .foregroundStyle(Color.fleeceOnSurfaceSecondary)
+                        .foregroundStyle(PanelPalette.recorder.text)
                         .frame(width: labelWidth)
                     MeterBar(level: level)
                         .frame(height: 8)
@@ -419,15 +451,15 @@ private struct MeterBar: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.fleeceOnSurface.opacity(0.22))
+                Capsule().fill(PanelPalette.recorder.text.opacity(0.22))
                 Capsule()
-                    .fill(Color.fleeceOnSurface.opacity(0.45))
+                    .fill(PanelPalette.recorder.text.opacity(0.45))
                     .frame(width: width * CGFloat(level.peak))
                 Capsule()
-                    .fill(Color.fleeceOnSurface)
+                    .fill(PanelPalette.recorder.text)
                     .frame(width: width * CGFloat(level.average))
                 Capsule()
-                    .fill(level.hold >= 0.98 ? Color.fleeceRecord : Color.fleeceOnSurface)
+                    .fill(level.hold >= 0.98 ? Color.fleeceRecord : PanelPalette.recorder.text)
                     .frame(width: 3)
                     .offset(x: max(0, width * CGFloat(level.hold) - 3))
                     .opacity(level.hold > 0 ? 1 : 0)

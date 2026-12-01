@@ -1,92 +1,101 @@
 import XCTest
 @testable import Recorder
 
-/// The connected waveform's history (SPEC §3, DESIGN §7). Pure logic: no drawing, no audio.
+/// The connected waveform's motion (SPEC §3, DESIGN §7). Pure logic: no drawing, no audio.
 final class WaveformTests: XCTestCase {
-    private let step = 0.05
+    private let frame = 1.0 / 60
+
+    /// Steps `seconds` of frames from `start`, with a constant input.
+    private func run(_ simulator: BlobSimulator, from start: Double, seconds: Double,
+                     input: (left: Double, right: Double)?, reduceMotion: Bool = false) -> Double {
+        var time = start
+        while time < start + seconds {
+            time += frame
+            simulator.step(to: time, input: input, reduceMotion: reduceMotion)
+        }
+        return time
+    }
+
+    private func meanHeight(_ simulator: BlobSimulator, _ range: Range<Int>) -> Double {
+        let heights = simulator.lobes[range].map(\.height)
+        return heights.reduce(0, +) / Double(heights.count)
+    }
 
     func testQuietRoomStaysFlatAndLoudFillsTheZone() {
-        XCTAssertEqual(LobeHistory.height(forMeter: 0.1), 0)
-        XCTAssertEqual(LobeHistory.height(forMeter: 1), 1)
-        XCTAssertEqual(LobeHistory.height(forMeter: .nan), 0)
+        XCTAssertEqual(BlobSimulator.height(forMeter: 0.1), 0)
+        XCTAssertEqual(BlobSimulator.height(forMeter: 1), 1)
+        XCTAssertEqual(BlobSimulator.height(forMeter: .nan), 0)
     }
 
-    func testAttackIsQuickAndReleaseIsSlow() {
-        var history = LobeHistory()
-        history.add(1, at: 0)
-        let afterAttack = history.envelope
-        XCTAssertGreaterThan(afterAttack, 0.5)
-        history.add(0, at: step)
-        XCTAssertGreaterThan(history.envelope, afterAttack * 0.8, "one quiet sample shouldn't collapse the lobe")
+    func testSilenceStaysAtRest() {
+        let simulator = BlobSimulator()
+        _ = run(simulator, from: 0, seconds: 2, input: (0.1, 0.1))
+        XCTAssertTrue(simulator.isAtRest)
     }
 
-    func testSamplesWithinAWindowShareOneLobeAndKeepItsPeak() {
-        var history = LobeHistory()
+    func testLoudSoundSwellsTheLobes() {
+        let simulator = BlobSimulator()
+        _ = run(simulator, from: 0, seconds: 1, input: (1, 1))
+        XCTAssertGreaterThan(meanHeight(simulator, 0..<BlobSimulator.lobeCount), 0.5)
+    }
+
+    func testLobesSettleOnceTheSoundStops() {
+        let simulator = BlobSimulator()
+        let loud = run(simulator, from: 0, seconds: 1, input: (1, 1))
+        _ = run(simulator, from: loud, seconds: 3, input: nil)
+        XCTAssertTrue(simulator.isAtRest)
+    }
+
+    func testLeftChannelDrivesTheLeftLobes() {
+        let simulator = BlobSimulator()
+        _ = run(simulator, from: 0, seconds: 1, input: (1, 0))
+        let half = BlobSimulator.lobeCount / 2
+        XCTAssertGreaterThan(meanHeight(simulator, 0..<half), 0.4)
+        XCTAssertLessThan(abs(meanHeight(simulator, half..<BlobSimulator.lobeCount)), 0.05)
+    }
+
+    func testSoundRipplesOutFromTheMiddle() {
+        let simulator = BlobSimulator()
+        _ = run(simulator, from: 0, seconds: 0.1, input: (1, 1))
+        let middle = simulator.lobes[BlobSimulator.lobeCount / 2].height
+        let edge = simulator.lobes[BlobSimulator.lobeCount - 1].height
+        XCTAssertGreaterThan(middle, edge)
+    }
+
+    func testAStalledFrameDoesNotExplode() {
+        let simulator = BlobSimulator()
+        simulator.step(to: 0, input: (1, 1), reduceMotion: false)
+        simulator.step(to: 600, input: (1, 1), reduceMotion: false)
+        XCTAssertTrue(simulator.lobes.allSatisfy { $0.height.isFinite && $0.height <= 1.3 })
+    }
+
+    func testReduceMotionDoesNotOvershoot() {
+        let simulator = BlobSimulator()
+        var peak = 0.0
         var time = 0.0
-        history.add(1, at: time)
-        let peak = history.lobes[0].level
-        while time + step < LobeHistory.lobeDuration {
-            time += step
-            history.add(0, at: time)
+        while time < 2 {
+            time += frame
+            simulator.step(to: time, input: (1, 1), reduceMotion: true)
+            peak = max(peak, simulator.lobes.map(\.height).max() ?? 0)
         }
-        XCTAssertEqual(history.lobes.count, 1)
-        XCTAssertEqual(history.lobes[0].level, peak)
-
-        history.add(0, at: LobeHistory.lobeDuration)
-        XCTAssertEqual(history.lobes.count, 2)
+        let largest = (0..<BlobSimulator.lobeCount).map(BlobSimulator.weight).max() ?? 1
+        XCTAssertLessThanOrEqual(peak, largest + 0.02)
     }
 
-    func testBufferIsBounded() {
-        var history = LobeHistory()
-        for index in 0..<2000 {
-            history.add(0.8, at: Double(index) * step)
-        }
-        XCTAssertEqual(history.lobes.count, LobeHistory.capacity)
+    func testLayoutIsStableAndSpansTheWidth() {
+        let simulator = BlobSimulator()
+        let lobes = simulator.layout(width: 360, reduceMotion: true)
+        XCTAssertEqual(lobes.count, BlobSimulator.lobeCount)
+        XCTAssertEqual(lobes, simulator.layout(width: 360, reduceMotion: true), "same state, same shape")
+        XCTAssertTrue(lobes.allSatisfy { $0.x > 0 && $0.x < 360 && $0.height > 0 && $0.halfWidth > 0 })
     }
 
-    func testAGapRestartsTheClockInsteadOfFastForwarding() {
-        var history = LobeHistory()
-        history.add(0.8, at: 0)
-        history.add(0.8, at: 60)
-        XCTAssertEqual(history.lobes.count, 2)
-        XCTAssertEqual(history.newestStart, 60)
-        XCTAssertEqual(history.progress(at: 60), 0)
-    }
-
-    func testEmptyHistoryIsAStillRestingEdge() {
-        let history = LobeHistory()
-        XCTAssertEqual(history.progress(at: 123), 1)
-        let lobes = history.layout(width: 300, progress: 1)
-        XCTAssertEqual(lobes.count, LobeHistory.visibleLobes + 2)
-        XCTAssertTrue(lobes.allSatisfy { $0.height >= 0.1 && $0.height < 0.2 })
-        XCTAssertEqual(lobes, history.layout(width: 300, progress: 1), "the same input always gives the same shape")
-    }
-
-    func testALobeKeepsItsShapeAsItScrolls() {
-        var history = LobeHistory()
-        history.add(0.9, at: 0)
-        let start = history.layout(width: 300, progress: 0)
-        let later = history.layout(width: 300, progress: 0.5)
-        XCTAssertEqual(start[0].halfWidth, later[0].halfWidth)
-        XCTAssertEqual(start[0].height, later[0].height)
-        XCTAssertLessThan(later[0].x, start[0].x, "lobes drift left")
-    }
-
-    func testSettlingScaleLowersLobesToRest() {
-        var history = LobeHistory()
-        history.add(1, at: 0)
-        let full = history.layout(width: 300, progress: 0)[0].height
-        let settled = history.layout(width: 300, progress: 0, scale: 0)[0].height
-        XCTAssertGreaterThan(full, 0.5)
-        XCTAssertLessThan(settled, 0.2)
-    }
-
-    func testResetReturnsToRestWithoutShiftingTheSwells() {
-        var history = LobeHistory()
-        history.add(1, at: 0)
-        history.reset()
-        XCTAssertTrue(history.lobes.isEmpty)
-        XCTAssertTrue(history.isAtRest)
-        XCTAssertEqual(history.progress(at: 5), 1)
+    func testPanelPathIsClosedAndInsideItsFrame() {
+        let lobes = [FleecePanelShape.Lobe(x: 100, height: 1, halfWidth: 60),
+                     FleecePanelShape.Lobe(x: 160, height: 1, halfWidth: 60)]
+        let rect = CGRect(x: 0, y: 0, width: 360, height: 240)
+        let bounds = FleecePanelShape(lobes: lobes, lobeHeight: 90).path(in: rect).boundingRect
+        XCTAssertGreaterThanOrEqual(bounds.minY, -0.5, "merged lobes never rise above the lobe zone")
+        XCTAssertLessThanOrEqual(bounds.maxY, 240.5)
     }
 }

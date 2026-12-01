@@ -66,16 +66,17 @@ struct WobblyLine: Shape {
 /// The fleece panel (DESIGN §7): a rounded panel whose top edge swells into soft lobes, drawn as one
 /// closed path so lobes and panel are a single silhouette with no seam.
 ///
-/// The top edge is a 1-D metaball field. Each lobe adds a raised-cosine bump (round top, zero slope at
-/// its edges), and bumps combine by a soft maximum (cube root of the sum of cubes), so neighbours merge
-/// into broad necks instead of stacking into spikes.
+/// The top edge is a 1-D metaball field. Each lobe is an elliptical dome (round top, steep sides, like the
+/// mockups); domes combine by a soft maximum (cube root of the sum of cubes), so overlapping neighbours
+/// merge into broad necks, and a light smoothing pass turns each foot and neck into a liquid fillet
+/// instead of a sharp V.
 struct FleecePanelShape: Shape {
     struct Lobe: Equatable {
         /// Centre, in points from the shape's left edge.
         var x: CGFloat
         /// 0...1 of the lobe zone.
         var height: CGFloat
-        /// Half of the bump's base, in points.
+        /// Half of the dome's base, in points.
         var halfWidth: CGFloat
     }
 
@@ -84,31 +85,32 @@ struct FleecePanelShape: Shape {
     var lobeHeight: CGFloat
     var cornerRadius: CGFloat = 30
 
-    /// One bump at most this tall, so two merged at full height still fit the zone.
-    static let maxLobe: CGFloat = 0.8
+    /// One dome at most this tall, so two merged at full height still fit the zone.
+    static let maxLobe: CGFloat = 0.82
+    private static let sampleSpacing: CGFloat = 4
+    /// Smoothing radius, in samples: about 10 points of fillet at feet and necks.
+    private static let smoothing = 3
 
     func path(in rect: CGRect) -> Path {
         let top = rect.minY + lobeHeight
         let radius = max(0, min(cornerRadius, (rect.maxY - top) / 2, rect.width / 4))
         let left = rect.minX, right = rect.maxX
         let edgeStart = left + radius, edgeEnd = right - radius
+        let samples = max(8, Int((edgeEnd - edgeStart) / Self.sampleSpacing))
+        let xs = (0...samples).map { edgeStart + (edgeEnd - edgeStart) * CGFloat($0) / CGFloat(samples) }
 
-        func lift(_ x: CGFloat) -> CGFloat {
+        let raw = xs.map { x -> CGFloat in
             var sum: CGFloat = 0
-            for lobe in lobes where lobe.halfWidth > 0 {
-                let distance = abs(x - rect.minX - lobe.x) / lobe.halfWidth
-                guard distance < 1 else { continue }
-                let bump = min(max(lobe.height, 0), 1) * Self.maxLobe * (1 + cos(.pi * distance)) / 2
-                sum += bump * bump * bump
+            for lobe in lobes where lobe.halfWidth > 0 && lobe.height > 0 {
+                let u = (x - rect.minX - lobe.x) / lobe.halfWidth
+                guard abs(u) < 1 else { continue }
+                let dome = min(lobe.height, 1) * Self.maxLobe * lobeHeight * (1 - u * u).squareRoot()
+                sum += dome * dome * dome
             }
-            return min(CGFloat(pow(Double(sum), 1.0 / 3.0)), 1) * lobeHeight
+            return CGFloat(pow(Double(sum), 1.0 / 3.0))
         }
-
-        let samples = max(8, Int((edgeEnd - edgeStart) / 6))
-        let edge = (0...samples).map { index -> CGPoint in
-            let x = edgeStart + (edgeEnd - edgeStart) * CGFloat(index) / CGFloat(samples)
-            return CGPoint(x: x, y: top - lift(x))
-        }
+        let lift = Self.smoothed(raw).map { min($0, lobeHeight) }
+        let edge = zip(xs, lift).map { CGPoint(x: $0, y: top - $1) }
         guard let first = edge.first, let last = edge.last else { return Path(rect) }
 
         var path = Path()
@@ -128,14 +130,18 @@ struct FleecePanelShape: Shape {
         return path
     }
 
-    /// The quiet resting edge: small fixed swells, no motion.
-    static func restingLobes(width: CGFloat, seed: UInt64 = 7) -> [Lobe] {
-        let count = 5
-        let spacing = width / CGFloat(count)
+    /// A small triangular blur; the ends repeat their edge value.
+    private static func smoothed(_ values: [CGFloat]) -> [CGFloat] {
+        let count = values.count
+        guard count > 2 else { return values }
         return (0..<count).map { index in
-            Lobe(x: spacing * (CGFloat(index) + 0.5),
-                 height: 0.1 + 0.08 * Seeded.unit(seed &+ UInt64(index)),
-                 halfWidth: spacing * (0.7 + 0.25 * Seeded.unit(seed &+ UInt64(index + 50))))
+            var total: CGFloat = 0, weights: CGFloat = 0
+            for offset in -smoothing...smoothing {
+                let weight = CGFloat(smoothing + 1 - abs(offset))
+                total += values[min(max(index + offset, 0), count - 1)] * weight
+                weights += weight
+            }
+            return total / weights
         }
     }
 }
@@ -181,35 +187,36 @@ extension Path {
     }
 }
 
-/// The panel's fill: one vertical gradient across the whole silhouette, lobes included, so the
-/// waveform and the panel read as one surface (DESIGN §7). `lobes` gets the panel width.
+/// The panel's fill, drawn in one `Canvas` pass: a vertical gradient across the whole silhouette,
+/// lobes included, then the fleece nap under soft light, so waveform and panel read as one fabric
+/// (DESIGN §3, §7). `lobes` gets the panel width and is called once per draw.
 struct FleecePanelFill: View {
+    var palette: PanelPalette
     var lobeHeight: CGFloat
-    var lobes: (CGFloat) -> [FleecePanelShape.Lobe] = { FleecePanelShape.restingLobes(width: $0) }
+    var lobes: (CGFloat) -> [FleecePanelShape.Lobe]
 
-    /// The baked fleece nap (`Resources/fleece@2x.png`): a seamless, mid-grey tile that's neutral under
-    /// soft light, so it adds texture without shifting the palette.
+    /// `Resources/fleece@3x.png`: a seamless, mid-grey heathered nap, neutral under soft light. At @3x one
+    /// texture pixel is one screen pixel on the iPhone, so the fibres stay sharp.
     private static let fleece: Image? = UIImage(named: "fleece").map { Image(uiImage: $0) }
 
     var body: some View {
-        GeometryReader { geometry in
-            let height = geometry.size.height
-            let split = height > 0 ? min(0.9, max(0, lobeHeight / height)) : 0
-            let shape = FleecePanelShape(lobes: lobes(geometry.size.width), lobeHeight: lobeHeight)
-            ZStack {
-                shape.fill(LinearGradient(stops: [
-                    .init(color: .fleeceSurfaceTip, location: 0),
-                    .init(color: .fleeceSurface, location: split),
-                    .init(color: .fleeceSurfaceBase, location: 1),
-                ], startPoint: .top, endPoint: .bottom))
-                if let fleece = Self.fleece {
-                    shape.fill(ImagePaint(image: fleece, scale: 1))
-                        .blendMode(.softLight)
-                        .opacity(0.6)
-                }
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            let path = FleecePanelShape(lobes: lobes(size.width), lobeHeight: lobeHeight).path(in: rect)
+            let split = size.height > 0 ? min(0.9, max(0, lobeHeight / size.height)) : 0
+            context.fill(path, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: palette.tip, location: 0),
+                    .init(color: palette.surface, location: split),
+                    .init(color: palette.base, location: 1),
+                ]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            if let fleece = Self.fleece {
+                var nap = context
+                nap.blendMode = .softLight
+                nap.opacity = 0.95
+                nap.fill(path, with: .tiledImage(fleece))
             }
-            // Keeps the soft-light blend inside the panel instead of reaching the content behind it.
-            .compositingGroup()
         }
         .accessibilityHidden(true)
     }

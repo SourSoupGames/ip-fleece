@@ -3,17 +3,31 @@ import SwiftUI
 /// A library row (mockup 02): a small blob play button, the title with the date under it, and the
 /// duration and size on the right. The active row is marked by its orange blob, its pause/play glyph, a
 /// bold title and the row highlight, not by colour alone.
+///
+/// Taps: the blob, or anywhere but the title, plays, pauses or resumes (`onPlayPause`); the title calls
+/// `onTitle`, which renames the active recording. VoiceOver sees one element: activating it plays or
+/// pauses, and Rename is a named action.
 struct RecordingRow: View {
     let recording: Recording
     let showDates: Bool
     let isCurrent: Bool
     let isPlaying: Bool
+    let onPlayPause: () -> Void
+    let onTitle: () -> Void
+    let onRename: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 44
+    @State private var blobTaps = 0
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             playBlob
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    blobTaps += 1
+                    onPlayPause()
+                }
             // At accessibility text sizes the duration goes under the title instead of squeezing it.
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -24,6 +38,8 @@ struct RecordingRow: View {
                         .font(.fleeceLabel(.body, weight: isCurrent ? .bold : .medium))
                         .foregroundStyle(Color.fleeceInk)
                         .lineLimit(2)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onTitle)
                     if showDates, let secondary = recording.secondaryText() {
                         Text(secondary)
                             .font(.subheadline)
@@ -54,13 +70,16 @@ struct RecordingRow: View {
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
+        .onTapGesture(perform: onPlayPause)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(spokenDetails)
         .accessibilityHint(hint)
+        .accessibilityAction(.default, onPlayPause)
+        .accessibilityAction(named: "Rename", onRename)
     }
 
-    /// Seeded by the filename, so each row keeps its own slightly different shape.
+    /// Seeded by the filename, so each row keeps its own slightly different shape. Squashes on tap.
     private var playBlob: some View {
         ZStack {
             BlobShape(seed: Seeded.seed(recording.filename))
@@ -70,6 +89,11 @@ struct RecordingRow: View {
                 .foregroundStyle(Color.fleeceInkFixed)
         }
         .frame(width: blobSize, height: blobSize)
+        .phaseAnimator([CGFloat(1), 0.8, 1.08, 1], trigger: blobTaps) { content, scale in
+            content.scaleEffect(reduceMotion ? 1 : scale)
+        } animation: { _ in
+            .spring(response: 0.16, dampingFraction: 0.5)
+        }
         .accessibilityHidden(true)
     }
 
@@ -113,7 +137,7 @@ struct RecordingRow: View {
     }
 
     private var hint: String {
-        if isCurrent { return "Renames the recording" }
+        if isCurrent { return isPlaying ? "Pauses the recording" : "Resumes the recording" }
         switch recording.availability {
         case .inCloud: return "Downloads the recording from iCloud, then plays it"
         case .downloading: return "Downloading from iCloud"

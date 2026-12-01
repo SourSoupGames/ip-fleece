@@ -165,17 +165,15 @@ final class PlaybackEngine {
         errorMessage = nil
     }
 
-    /// The current output level, 0...1 averaged over channels, for the waveform. Nil when not playing.
-    /// Deliberately not observable: the waveform polls it, so the library doesn't redraw 20 times a second.
-    func meterLevel() -> Double? {
+    /// The current left and right output levels, 0...1, for the waveform (mono gives the same value
+    /// twice). Nil when not playing. Deliberately not observable: the player panel polls it, so the
+    /// library doesn't redraw 20 times a second.
+    func meterLevels() -> (left: Double, right: Double)? {
         guard let player, isPlaying else { return nil }
         player.updateMeters()
-        let channels = max(player.numberOfChannels, 1)
-        var total: Float = 0
-        for channel in 0..<channels {
-            total += MeterMath.normalized(player.averagePower(forChannel: channel))
-        }
-        return Double(total / Float(channels))
+        let left = Double(MeterMath.normalized(player.averagePower(forChannel: 0)))
+        let right = player.numberOfChannels > 1 ? Double(MeterMath.normalized(player.averagePower(forChannel: 1))) : left
+        return (left, right)
     }
 
     // MARK: - Track lifecycle
@@ -225,7 +223,7 @@ final class PlaybackEngine {
         try session.activateForPlayback()
         let newPlayer = try AVAudioPlayer(contentsOf: item.url)
         newPlayer.delegate = delegateProxy
-        // For the waveform only; read on demand by `meterLevel()`.
+        // For the waveform only; read on demand by `meterLevels()`.
         newPlayer.isMeteringEnabled = true
         guard newPlayer.prepareToPlay(), newPlayer.play() else {
             throw PlaybackError.couldNotStart

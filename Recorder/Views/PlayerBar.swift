@@ -9,18 +9,22 @@ struct PlayerBar: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// While dragging, the scrubber shows this instead of the live position.
     @State private var dragPosition: TimeInterval?
-    @State private var waveform = LobeHistory()
-    /// Set when playback pauses; the lobes sink back to rest from then.
-    @State private var settlingSince: Date?
-    @State private var isSettling = false
+    /// The latest output levels, read about 20 times a second while playing on screen.
+    @State private var levels: (left: Double, right: Double) = (0, 0)
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
     @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 62
 
     /// Room above the panel content for the lobes.
-    static let lobeHeight: CGFloat = 48
+    static let lobeHeight: CGFloat = 52
+    private let palette = PanelPalette.player
 
     private var isOnScreen: Bool {
         isTabVisible && scenePhase == .active
+    }
+
+    private var waveformMode: LiveFleecePanel.Mode {
+        guard isOnScreen else { return .frozen }
+        return player.isPlaying ? .live : .settling
     }
 
     var body: some View {
@@ -33,47 +37,27 @@ struct PlayerBar: View {
             }
             transport
         }
-        .foregroundStyle(Color.fleeceOnSurface)
+        .foregroundStyle(palette.text)
         .padding(.horizontal, 20)
         .padding(.top, Self.lobeHeight + 6)
         .padding(.bottom, 14)
         .background(
-            LiveFleecePanel(history: waveform, isLive: (player.isPlaying || isSettling) && isOnScreen,
-                            lobeHeight: Self.lobeHeight, settlingSince: settlingSince)
+            LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
         )
         .padding(.horizontal, 12)
         .task(id: player.isPlaying && isOnScreen) {
             await sampleLevels()
         }
-        .onChange(of: player.isPlaying) { _, isPlaying in
-            if isPlaying {
-                // Fresh energy after a pause; the settled lobes don't jump back up.
-                settlingSince = nil
-                isSettling = false
-                waveform.reset()
-            } else {
-                settlingSince = Date()
-                isSettling = true
-            }
-        }
-        .task(id: isSettling) {
-            guard isSettling else { return }
-            do {
-                try await Task.sleep(for: .seconds(LiveFleecePanel.settleTime * 5))
-            } catch {
-                return
-            }
-            isSettling = false
-        }
     }
 
     /// About 20 readings a second while playing on screen. The playback clock never depends on this.
     private func sampleLevels() async {
-        guard player.isPlaying, isOnScreen else { return }
+        guard player.isPlaying, isOnScreen else {
+            levels = (0, 0)
+            return
+        }
         while !Task.isCancelled {
-            if let level = player.meterLevel() {
-                waveform.add(level, at: Date().timeIntervalSinceReferenceDate)
-            }
+            levels = player.meterLevels() ?? (0, 0)
             do {
                 try await Task.sleep(for: .milliseconds(50))
             } catch {
@@ -105,7 +89,7 @@ struct PlayerBar: View {
             Text("NOW PLAYING")
                 .font(.fleeceLabel(.caption2, weight: .semibold))
                 .tracking(0.8)
-                .foregroundStyle(Color.fleeceOnSurfaceSecondary)
+                .foregroundStyle(palette.text)
                 .accessibilityHidden(true)
             Text(player.current?.title ?? "")
                 .font(.fleeceLabel(.title3, weight: .semibold))
@@ -138,12 +122,12 @@ struct PlayerBar: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.fleeceLabel(.body, weight: .semibold))
-                .foregroundStyle(isOn ? Color.fleeceOnSurfaceInverse : Color.fleeceOnSurface)
+                .foregroundStyle(isOn ? palette.controlGlyph : palette.text)
                 .frame(width: 44, height: 44)
                 .background {
                     if isOn {
                         BlobShape(seed: seed)
-                            .fill(Color.fleeceOnSurface)
+                            .fill(palette.controlFill)
                             .padding(3)
                     }
                 }
@@ -159,7 +143,8 @@ struct PlayerBar: View {
     private func progress(position: TimeInterval) -> some View {
         let shown = dragPosition ?? position
         return VStack(spacing: 0) {
-            Scrubber(position: position, duration: player.duration, dragPosition: $dragPosition) { time in
+            Scrubber(position: position, duration: player.duration, tint: palette.text,
+                     dragPosition: $dragPosition) { time in
                 player.seek(to: time)
             }
             HStack {
@@ -168,7 +153,7 @@ struct PlayerBar: View {
                 Text(DurationFormat.string(player.duration))
             }
             .font(.fleeceLabel(.caption).monospacedDigit())
-            .foregroundStyle(Color.fleeceOnSurfaceSecondary)
+            .foregroundStyle(palette.text)
             .accessibilityHidden(true)
         }
     }
@@ -191,9 +176,9 @@ struct PlayerBar: View {
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title.weight(.bold))
-                    .foregroundStyle(Color.fleeceOnSurfaceInverse)
+                    .foregroundStyle(palette.controlGlyph)
                     .frame(width: playSize, height: playSize)
-                    .background(BlobShape(seed: 31).fill(Color.fleeceOnSurface))
+                    .background(BlobShape(seed: 31).fill(palette.controlFill))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
@@ -233,6 +218,7 @@ struct PlayerBar: View {
 private struct Scrubber: View {
     let position: TimeInterval
     let duration: TimeInterval
+    let tint: Color
     @Binding var dragPosition: TimeInterval?
     let onSeek: (TimeInterval) -> Void
     @ScaledMetric(relativeTo: .body) private var thumbSize: CGFloat = 18
@@ -245,15 +231,15 @@ private struct Scrubber: View {
             let fraction = CGFloat(shown / total)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.fleeceOnSurface.opacity(0.3))
+                    .fill(tint.opacity(0.3))
                     .frame(height: 5)
                 Capsule()
-                    .fill(Color.fleeceOnSurface)
+                    .fill(tint)
                     .frame(width: max(5, width * fraction), height: 5)
                 // The orange alone is too close to the panel colours, so it gets a ring.
                 Circle()
                     .fill(Color.fleecePlaying)
-                    .overlay(Circle().strokeBorder(Color.fleeceOnSurface, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(tint, lineWidth: 2))
                     .frame(width: thumbSize, height: thumbSize)
                     .offset(x: width * fraction - thumbSize / 2)
             }

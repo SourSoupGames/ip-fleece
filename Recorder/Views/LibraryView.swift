@@ -3,6 +3,7 @@ import SwiftUI
 /// The Library tab (SPEC §1, DESIGN §6, mockup 02): "your sounds." with a count and two menus, month
 /// groups when sorted by date, compact rows, and the fleece player panel at the bottom.
 struct LibraryView: View {
+    let tabBar: FleeceTabBar
     @Environment(RecordingStore.self) private var store
     @Environment(PlaybackEngine.self) private var player
     @Environment(RecorderEngine.self) private var recorder
@@ -13,6 +14,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sortOrder") private var sortOrder: LibrarySortOrder = .newest
     @AppStorage("showDates") private var showDates = true
+    @AppStorage("appearance") private var appearance: AppearancePreference = .system
 
     @State private var renameTarget: Recording?
     @State private var renameText = ""
@@ -71,10 +73,19 @@ struct LibraryView: View {
                 }
                 .ignoresSafeArea()
             }
-            .safeAreaInset(edge: .bottom) {
-                if player.current != nil {
-                    PlayerBar()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 8) {
+                    if player.current != nil {
+                        PlayerBar()
+                    }
+                    tabBar
                 }
+            }
+            // With the navigation bar hidden, rows would scroll under the clock: cover the status bar.
+            .overlay(alignment: .top) {
+                Color.fleeceBackground
+                    .ignoresSafeArea(edges: .top)
+                    .frame(height: 0)
             }
             .alert("Fleece", isPresented: isShowingMessage) {
                 Button("OK", role: .cancel) {}
@@ -133,7 +144,7 @@ struct LibraryView: View {
                     .font(.fleeceTitle())
                     .foregroundStyle(Color.fleeceInk)
                     .accessibilityAddTraits(.isHeader)
-                    .sway(motion.tilt, depth: 5)
+                    .sway(motion.jolt, depth: 9)
                 Spacer(minLength: 8)
                 viewMenu
                 moreMenu
@@ -221,6 +232,16 @@ struct LibraryView: View {
                 }
             }
             Section {
+                Picker(selection: $appearance) {
+                    ForEach(AppearancePreference.allCases) { option in
+                        Text(option.label).tag(option)
+                    }
+                } label: {
+                    Label("Appearance", systemImage: "circle.lefthalf.filled")
+                }
+                .pickerStyle(.menu)
+            }
+            Section {
                 Button {
                     showRecentlyDeleted = true
                 } label: {
@@ -228,7 +249,7 @@ struct LibraryView: View {
                 }
             }
         } label: {
-            menuLabel("Storage and Recently Deleted", systemImage: "ellipsis")
+            menuLabel("Storage, appearance and Recently Deleted", systemImage: "ellipsis")
         }
     }
 
@@ -360,13 +381,11 @@ struct LibraryView: View {
 
     private func playRow(for recording: Recording) -> some View {
         let isCurrent = player.current?.id == recording.id
-        return Button {
-            tap(recording)
-        } label: {
-            RecordingRow(recording: recording, showDates: showDates,
-                         isCurrent: isCurrent, isPlaying: isCurrent && player.isPlaying)
-        }
-        .buttonStyle(.plain)
+        return RecordingRow(recording: recording, showDates: showDates,
+                            isCurrent: isCurrent, isPlaying: isCurrent && player.isPlaying,
+                            onPlayPause: { playPause(recording) },
+                            onTitle: { titleTapped(recording) },
+                            onRename: { beginRename(recording) })
         .task(id: recording.metadataKey) {
             store.requestMetadata(recording)
         }
@@ -405,17 +424,30 @@ struct LibraryView: View {
         }
     }
 
-    /// Tapping the active row renames it without touching playback; any other row plays from the start.
-    private func tap(_ recording: Recording) {
-        // The second half of a double-tap is ignored, so it can't open rename.
-        let now = Date()
-        if let lastTap, lastTap.id == recording.id, now.timeIntervalSince(lastTap.date) < 0.5 { return }
-        lastTap = (recording.id, now)
+    /// The play blob, or anywhere on the row but the title: pauses or resumes the active recording, and
+    /// plays any other from the start (SPEC §1).
+    private func playPause(_ recording: Recording) {
         finishRename()
         if player.current?.id == recording.id {
-            beginRename(recording)
+            player.toggle()
             return
         }
+        lastTap = (recording.id, Date())
+        start(recording)
+    }
+
+    /// The title: renames the active recording without touching playback; on any other row it plays.
+    private func titleTapped(_ recording: Recording) {
+        guard player.current?.id == recording.id else {
+            playPause(recording)
+            return
+        }
+        // The second half of a double-tap that started playback is ignored, so it can't open rename.
+        if let lastTap, lastTap.id == recording.id, Date().timeIntervalSince(lastTap.date) < 0.5 { return }
+        beginRename(recording)
+    }
+
+    private func start(_ recording: Recording) {
         guard recorder.state.canStart else {
             message = AudioSessionError.recordingInProgress.localizedDescription
             return

@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The Fleece palette (Fleece-design/DESIGN.md §3) as light/dark pairs that follow the system
-/// appearance. Text pairs were checked for at least 4.5:1 contrast; the decorative tips aren't text.
+/// The Fleece palette (Fleece-design/DESIGN.md §3). Screen colours are light/dark pairs (Daylight and
+/// Nightfall); the panels keep fixed colours in both. Text pairs were checked for at least 4.5:1
+/// contrast; the decorative lobe tips aren't text.
 enum Palette {
     static let forest = UIColor(rgb: 0x293B35)
     static let moss = UIColor(rgb: 0x627B69)
@@ -38,17 +39,6 @@ extension Color {
     static let fleeceDivider = Color(light: Palette.moss.withAlphaComponent(0.35), dark: Palette.sage.withAlphaComponent(0.3))
     static let fleeceRowHighlight = Color(light: Palette.moss.withAlphaComponent(0.14), dark: UIColor(rgb: 0x3D5047))
 
-    /// The fleece panels: base (bottom), the panel's top edge, and the lobe tips.
-    static let fleeceSurfaceBase = Color(light: UIColor(rgb: 0x46594C), dark: Palette.sage)
-    static let fleeceSurface = Color(light: UIColor(rgb: 0x556D5D), dark: UIColor(rgb: 0xB7C4AE))
-    static let fleeceSurfaceTip = Color(light: UIColor(rgb: 0x7F967F), dark: UIColor(rgb: 0xCAD4C1))
-    /// Text and symbols on the panels.
-    static let fleeceOnSurface = Color(light: Palette.paper, dark: Palette.forest)
-    /// Smaller panel text. Paper stays opaque on the Daylight panel: any transparency drops it below 4.5:1.
-    static let fleeceOnSurfaceSecondary = Color(light: Palette.paper, dark: Palette.forest.withAlphaComponent(0.85))
-    /// Glyphs drawn on an `fleeceOnSurface` blob (play/pause, toggles that are on).
-    static let fleeceOnSurfaceInverse = Color(light: Palette.forest, dark: Palette.paper)
-
     /// The tab bar pill and its selected capsule.
     static let fleeceBar = Color(light: UIColor(rgb: 0xDCE2D2), dark: UIColor(rgb: 0x34483F))
     static let fleeceBarSelected = Color(light: UIColor(rgb: 0xC3CFB7), dark: UIColor(rgb: 0x4A6055))
@@ -60,6 +50,57 @@ extension Color {
     static let fleeceWarning = Color(light: UIColor(rgb: 0xA2531F), dark: Palette.orange)
     /// Heart red is too light for text on paper (2.9:1) and too dark on forest, so error text shifts.
     static let fleeceErrorText = Color(light: UIColor(rgb: 0xB8322A), dark: UIColor(rgb: 0xFF7A6E))
+}
+
+/// A fleece panel's fixed colours (DESIGN §3): the recorder surface is moss and the player is sage, in
+/// both appearances, as in mockups 01 and 02.
+struct PanelPalette {
+    /// The lobe tips (decorative only).
+    var tip: Color
+    /// The panel's resting top edge, where the content starts.
+    var surface: Color
+    var base: Color
+    /// Labels and symbols: at least 4.5:1 on `surface` and `base`.
+    var text: Color
+    /// Filled control blobs (pause, the play button, toggles that are on) and the glyph drawn on them.
+    var controlFill: Color
+    var controlGlyph: Color
+
+    static let recorder = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0x93A796)),
+                                       surface: Color(uiColor: UIColor(rgb: 0x556D5D)),
+                                       base: Color(uiColor: UIColor(rgb: 0x46594C)),
+                                       text: Color(uiColor: Palette.paper),
+                                       controlFill: Color(uiColor: UIColor(rgb: 0xDCE2D2)),
+                                       controlGlyph: Color(uiColor: Palette.forest))
+    static let player = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xCAD4C1)),
+                                     surface: Color(uiColor: UIColor(rgb: 0xB7C4AE)),
+                                     base: Color(uiColor: Palette.sage),
+                                     text: Color(uiColor: Palette.forest),
+                                     controlFill: Color(uiColor: Palette.forest),
+                                     controlGlyph: Color(uiColor: Palette.paper))
+}
+
+/// Daylight, Nightfall, or whatever the system uses. Persisted as `appearance`.
+enum AppearancePreference: String, CaseIterable, Identifiable {
+    case system, daylight, nightfall
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "Match System"
+        case .daylight: return "Daylight"
+        case .nightfall: return "Nightfall"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .daylight: return .light
+        case .nightfall: return .dark
+        }
+    }
 }
 
 extension Font {
@@ -80,9 +121,9 @@ struct FleecePressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.86 : 1)
             .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
-            .animation(.spring(response: 0.28, dampingFraction: 0.45), value: configuration.isPressed)
+            .animation(.spring(response: 0.3, dampingFraction: 0.38), value: configuration.isPressed)
     }
 }
 

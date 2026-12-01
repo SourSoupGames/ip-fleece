@@ -2,9 +2,10 @@ import SpriteKit
 import SwiftUI
 import UIKit
 
-/// The info page: a thank-you note whose letters are little physics bodies. They hang together on
-/// springs and lean with tilt; a shake (or Scatter) drops them under real gravity, and a finger pushes
-/// them around. VoiceOver reads the whole note, and the buttons do what the shake does.
+/// The info page: a thank-you note whose letters are little physics bodies. They jiggle on springs with
+/// a hand-drawn boil and lean with tilt; a shake drops them under real gravity (shake again, or double
+/// tap, to put them back), and a finger pushes them around. Shown full screen, so dragging letters can't
+/// swipe it away. VoiceOver reads the whole note and gets named actions for scatter and put back.
 struct InfoView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -12,7 +13,6 @@ struct InfoView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MotionSource.self) private var motion
     @State private var scene: LetterScene?
-    @State private var isScattered = false
 
     var body: some View {
         ZStack {
@@ -22,6 +22,8 @@ struct InfoView: View {
                     .ignoresSafeArea()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(LetterScene.paragraphs.map(\.text).joined(separator: " "))
+                    .accessibilityAction(named: "Scatter the letters") { scene.scatter() }
+                    .accessibilityAction(named: "Put the letters back") { scene.reassemble() }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -35,27 +37,6 @@ struct InfoView: View {
             .padding(.top, 12)
             .buttonStyle(FleecePressStyle())
         }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 10) {
-                Text(isScattered ? "Run your finger through them." : "Shake to let go.")
-                    .font(.fleeceLabel(.subheadline))
-                    .foregroundStyle(Color.fleeceSecondaryInk)
-                Button(isScattered ? "Put Them Back" : "Scatter") {
-                    if isScattered {
-                        scene?.reassemble()
-                    } else {
-                        scene?.scatter()
-                    }
-                }
-                .font(.fleeceLabel(.headline, weight: .semibold))
-                .foregroundStyle(Color.fleeceOnSurface)
-                .padding(.horizontal, 26)
-                .frame(minHeight: 50)
-                .background(BlobShape(seed: 61, wobble: 0.06).fill(Color.fleeceSurface))
-                .buttonStyle(FleecePressStyle())
-            }
-            .padding(.bottom, 24)
-        }
         .onAppear {
             if scene == nil {
                 scene = makeScene()
@@ -63,7 +44,6 @@ struct InfoView: View {
         }
         .onChange(of: colorScheme) {
             scene = makeScene()
-            isScattered = false
         }
         .onChange(of: reduceMotion) {
             scene?.reduceMotion = reduceMotion
@@ -90,9 +70,6 @@ struct InfoView: View {
         scene.accentColor = isDark ? Palette.orange : Palette.purple
         scene.reduceMotion = reduceMotion
         scene.motion = motion
-        scene.onScatterChange = { scattered in
-            isScattered = scattered
-        }
         return scene
     }
 }
@@ -118,11 +95,13 @@ final class LetterScene: SKScene {
     var accentColor = Palette.purple
     var reduceMotion = false
     weak var motion: MotionSource?
-    var onScatterChange: ((Bool) -> Void)?
 
     private struct Letter {
         let node: SKSpriteNode
         var home: CGPoint
+        /// The current boil: a tiny offset and tilt, re-rolled a few times a second.
+        var boil: CGVector = .zero
+        var boilAngle: CGFloat = 0
     }
 
     private static let letterCategory: UInt32 = 1
@@ -132,6 +111,9 @@ final class LetterScene: SKScene {
     private var isScattered = false
     private var lastUpdate: TimeInterval?
     private var lastTouch: (point: CGPoint, time: TimeInterval)?
+    private var nextBoil: TimeInterval = 0
+    /// After a shake toggles, ignore the rest of that same shake.
+    private var shakeCooldownUntil: TimeInterval = 0
     private var textureCache: [String: SKTexture] = [:]
 
     // MARK: - Lifecycle
@@ -286,7 +268,6 @@ final class LetterScene: SKScene {
             body.velocity = CGVector(dx: CGFloat.random(in: -140...140), dy: CGFloat.random(in: -60...160))
             body.angularVelocity = CGFloat.random(in: -4...4)
         }
-        onScatterChange?(true)
     }
 
     func reassemble() {
@@ -299,7 +280,6 @@ final class LetterScene: SKScene {
             body.linearDamping = 0.6
             body.angularDamping = 0.6
         }
-        onScatterChange?(false)
     }
 
     // MARK: - Frame
@@ -310,14 +290,27 @@ final class LetterScene: SKScene {
         let reading = motion?.latest
         let gravity = reading.map { CGVector(dx: $0.gravity.x, dy: $0.gravity.y) } ?? CGVector(dx: 0, dy: -1)
 
-        if let shake = reading?.userAcceleration, !isScattered,
+        if let shake = reading?.userAcceleration, currentTime >= shakeCooldownUntil,
            (shake.x * shake.x + shake.y * shake.y + shake.z * shake.z).squareRoot() > 1.8 {
-            scatter()
+            shakeCooldownUntil = currentTime + 1.2
+            if isScattered {
+                reassemble()
+            } else {
+                scatter()
+            }
         }
 
         guard isScattered else {
             physicsWorld.gravity = .zero
-            springLetters(dt: dt, lean: reduceMotion ? 0 : gravity.dx * 18)
+            if !reduceMotion, currentTime >= nextBoil {
+                // About six re-rolls a second, like hand-drawn line boil.
+                nextBoil = currentTime + 1.0 / 6
+                for index in letters.indices {
+                    letters[index].boil = CGVector(dx: CGFloat.random(in: -1.6...1.6), dy: CGFloat.random(in: -1.6...1.6))
+                    letters[index].boilAngle = CGFloat.random(in: -0.06...0.06)
+                }
+            }
+            springLetters(dt: dt, lean: reduceMotion ? 0 : gravity.dx * 22)
             return
         }
         physicsWorld.gravity = CGVector(dx: gravity.dx * 9.8, dy: gravity.dy * 9.8)
@@ -331,11 +324,11 @@ final class LetterScene: SKScene {
         for letter in letters {
             guard let body = letter.node.physicsBody else { continue }
             let position = letter.node.position
-            let target = CGPoint(x: letter.home.x + lean, y: letter.home.y)
+            let target = CGPoint(x: letter.home.x + lean + letter.boil.dx, y: letter.home.y + letter.boil.dy)
             let ax = stiffness * (target.x - position.x) - damping * body.velocity.dx
             let ay = stiffness * (target.y - position.y) - damping * body.velocity.dy
             body.velocity = CGVector(dx: body.velocity.dx + ax * step, dy: body.velocity.dy + ay * step)
-            let turn = -turnStiffness * letter.node.zRotation - turnDamping * body.angularVelocity
+            let turn = -turnStiffness * (letter.node.zRotation - letter.boilAngle) - turnDamping * body.angularVelocity
             body.angularVelocity += turn * step
         }
     }
@@ -369,6 +362,9 @@ final class LetterScene: SKScene {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         lastTouch = nil
+        if touches.first?.tapCount == 2 {
+            reassemble()
+        }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {

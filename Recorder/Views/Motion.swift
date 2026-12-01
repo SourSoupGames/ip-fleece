@@ -2,23 +2,22 @@ import CoreMotion
 import Observation
 import SwiftUI
 
-/// Device tilt for the rubbery sway and the info page's letters. One `CMMotionManager` for the app
+/// Device motion for the rubbery UI and the info page's letters. One `CMMotionManager` for the app
 /// (Apple recommends a single instance), running only while a visible screen holds a `start()`.
 /// Raw device motion needs no permission prompt.
 @Observable @MainActor
 final class MotionSource {
-    /// Smoothed gravity across the screen: x is left/right tilt, y is up/down, in g. Published only when
-    /// it changes noticeably, so a phone lying still causes no redraws.
-    private(set) var tilt: CGVector = .zero
+    /// How far the phone has moved from where it's been resting, in g: the gravity vector minus a slow
+    /// average of it. Moving the phone pushes this away from zero and it drifts back as the phone settles,
+    /// so the UI lags behind like jelly and returns. Published only when it changes noticeably, so a phone
+    /// lying still causes no redraws.
+    private(set) var jolt: CGVector = .zero
 
+    /// The latest reading, kept from the update handler (the `deviceMotion` property isn't relied on).
+    @ObservationIgnored private(set) var latest: CMDeviceMotion?
     @ObservationIgnored private let manager = CMMotionManager()
     @ObservationIgnored private var users = 0
-    @ObservationIgnored private var smoothed: CGVector = .zero
-
-    /// The latest reading, pulled by the info page's physics each frame.
-    var latest: CMDeviceMotion? {
-        manager.deviceMotion
-    }
+    @ObservationIgnored private var resting: CGVector?
 
     func start() {
         users += 1
@@ -27,7 +26,7 @@ final class MotionSource {
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
             guard let motion else { return }
             MainActor.assumeIsolated {
-                self?.receive(motion.gravity)
+                self?.receive(motion)
             }
         }
     }
@@ -36,31 +35,39 @@ final class MotionSource {
         users = max(0, users - 1)
         guard users == 0 else { return }
         manager.stopDeviceMotionUpdates()
-        smoothed = .zero
-        tilt = .zero
+        latest = nil
+        resting = nil
+        jolt = .zero
     }
 
-    private func receive(_ gravity: CMAcceleration) {
-        smoothed.dx += (CGFloat(gravity.x) - smoothed.dx) * 0.25
-        smoothed.dy += (CGFloat(gravity.y) - smoothed.dy) * 0.25
-        if abs(smoothed.dx - tilt.dx) > 0.012 || abs(smoothed.dy - tilt.dy) > 0.012 {
-            tilt = smoothed
+    private func receive(_ motion: CMDeviceMotion) {
+        latest = motion
+        let gravity = CGVector(dx: motion.gravity.x, dy: motion.gravity.y)
+        var rest = resting ?? gravity
+        rest.dx += (gravity.dx - rest.dx) * 0.05
+        rest.dy += (gravity.dy - rest.dy) * 0.05
+        resting = rest
+        let next = CGVector(dx: gravity.dx - rest.dx, dy: gravity.dy - rest.dy)
+        if abs(next.dx - jolt.dx) > 0.004 || abs(next.dy - jolt.dy) > 0.004 {
+            jolt = next
         }
     }
 }
 
 extension View {
-    /// Rubbery drift with device tilt (left/right only, so holding the phone upright doesn't offset
-    /// anything). Deeper elements move further. Pair with `motionSway(_:)` on a container.
-    func sway(_ tilt: CGVector, depth: CGFloat) -> some View {
-        offset(x: tilt.dx * depth)
-            .rotationEffect(.degrees(Double(tilt.dx * depth) * 0.18))
+    /// Rubbery lag: the view is pushed against the phone's movement and springs back. Deeper elements move
+    /// further. Pair with `motionSway(_:isActive:)` on a container.
+    func sway(_ jolt: CGVector, depth: CGFloat) -> some View {
+        let x = max(-1, min(1, -jolt.dx * 4)) * depth
+        let y = max(-1, min(1, jolt.dy * 4)) * depth * 0.6
+        return offset(x: x, y: y)
+            .rotationEffect(.degrees(Double(x) * 0.35))
     }
 
     /// Holds a `MotionSource` start while `isActive` (visible, foreground, Reduce Motion off) and animates
-    /// sway changes with an underdamped spring, which gives the slight lag and overshoot.
+    /// the sway with an underdamped spring, which gives the wobble and overshoot.
     func motionSway(_ motion: MotionSource, isActive: Bool) -> some View {
-        animation(.spring(response: 0.55, dampingFraction: 0.5), value: motion.tilt)
+        animation(.spring(response: 0.5, dampingFraction: 0.42), value: motion.jolt)
             .task(id: isActive) {
                 guard isActive else { return }
                 motion.start()
