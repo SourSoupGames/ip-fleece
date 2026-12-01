@@ -1,34 +1,47 @@
 import SwiftUI
 
-/// The motion of the connected waveform (SPEC §3, DESIGN §7): a handful of lobes along the panel's top
-/// edge, each a damped spring whose target is the real level. Left lobes follow the left channel, right
-/// lobes the right (mono drives both). Sound reaches outer lobes a little later, so energy ripples out
-/// from the centre. Lobes stretch wider as they swell, wander slowly while live, and overshoot slightly
-/// before settling. Visual only: it never decodes audio. Pure logic, so it's unit-tested.
+/// The motion of the connected waveform (SPEC §3, DESIGN §7): five lobes along the panel's top edge,
+/// each a stiff, slightly bouncy spring whose target is the real peak level.
 ///
-/// A class because it carries per-frame state; it's stepped from the `Canvas` draw, once per frame.
+/// - Left lobes follow the left channel and right lobes the right; the middle one gets both.
+/// - Lobes in the middle are the largest (mockup 01).
+/// - Each lobe has its own share of the level that wanders to a new random value every quarter to
+///   two-thirds of a second, so lobes rise and fall separately instead of moving as one blob. Silence
+///   always means rest, whatever the shares.
+///
+/// Visual only: it never decodes audio. A class because it carries per-frame state; it's stepped from
+/// the `Canvas` draw, once per frame. Unit-tested with an injected random source.
 final class BlobSimulator {
     struct Lobe: Equatable {
         var height: Double = 0
         var velocity: Double = 0
     }
 
-    static let lobeCount = 6
+    static let lobeCount = 5
     /// How far back the delay line reaches.
-    private static let memory: TimeInterval = 0.6
+    private static let memory: TimeInterval = 0.4
 
     private(set) var lobes = Array(repeating: Lobe(), count: BlobSimulator.lobeCount)
+    private var shares = Array(repeating: 0.7, count: BlobSimulator.lobeCount)
+    private var shareTargets = Array(repeating: 0.7, count: BlobSimulator.lobeCount)
+    private var nextShareChange = Array(repeating: 0.0, count: BlobSimulator.lobeCount)
     private var inputs: [(time: TimeInterval, left: Double, right: Double)] = []
     private var lastTime: TimeInterval?
-    /// Advances only while stepping, so the slow wander freezes with the waveform.
+    /// Advances only while stepping, so the shares and the slow wander freeze with the waveform.
     private var clock: TimeInterval = 0
+    private let random: () -> Double
 
-    /// Lobe height for a 0...1 meter reading (`MeterMath.normalized`): room noise stays flat, a loud
+    /// `random` returns values in 0...1; tests pass a fixed sequence.
+    init(random: @escaping () -> Double = { Double.random(in: 0...1) }) {
+        self.random = random
+    }
+
+    /// Lobe height for a 0...1 peak reading (`MeterMath.normalized`): room noise stays flat, a loud
     /// voice or instrument fills the zone.
     static func height(forMeter level: Double) -> Double {
         guard level.isFinite else { return 0 }
-        let lifted = min(max((level - 0.3) / 0.6, 0), 1)
-        return pow(lifted, 1.2)
+        let lifted = min(max((level - 0.4) / 0.55, 0), 1)
+        return pow(lifted, 1.3)
     }
 
     /// Advances the springs to `time`. `input` nil means silence, so the lobes settle to rest.
@@ -43,12 +56,17 @@ final class BlobSimulator {
         }
         guard dt > 0 else { return }
         clock += dt
-        // Underdamped for the rubbery swell; critically damped under Reduce Motion (no overshoot).
-        let stiffness = 70.0
-        let damping = reduceMotion ? 2 * stiffness.squareRoot() : 7.0
+        // Stiff and a little bouncy for distinct peaks; critically damped under Reduce Motion.
+        let stiffness = 110.0
+        let damping = reduceMotion ? 2 * stiffness.squareRoot() : 9.0
         for index in lobes.indices {
+            if clock >= nextShareChange[index] {
+                shareTargets[index] = 0.25 + 0.75 * random()
+                nextShareChange[index] = clock + 0.25 + 0.4 * random()
+            }
+            shares[index] += (shareTargets[index] - shares[index]) * min(1, dt * 8)
             let delayed = level(at: time - Self.delay(index), forLobe: index)
-            let target = Self.height(forMeter: delayed) * Self.weight(index)
+            let target = Self.height(forMeter: delayed) * Self.weight(index) * shares[index]
             var lobe = lobes[index]
             lobe.velocity += (stiffness * (target - lobe.height) - damping * lobe.velocity) * dt
             lobe.height = min(max(lobe.height + lobe.velocity * dt, -0.2), 1.3)
@@ -72,46 +90,48 @@ final class BlobSimulator {
         return result
     }
 
-    /// One lobe's place and size. Split into small typed steps: as a single expression it was too much
-    /// for the type checker.
+    /// One lobe's place and size, in small typed steps (as one expression it was too much for the type
+    /// checker). Domes are narrow enough that neighbours keep a visible neck between them.
     private func lobeShape(_ index: Int, spacing: CGFloat, reduceMotion: Bool) -> FleecePanelShape.Lobe {
         let seed: UInt64 = UInt64(index) &* 7919
         let state: Lobe = lobes[index]
 
-        let rest: Double = 0.07 + 0.06 * Double(Seeded.unit(seed &+ 3))
+        let rest: Double = 0.06 + 0.06 * Double(Seeded.unit(seed &+ 3))
         let level: Double = rest + state.height * (1 - rest)
         let height: Double = min(max(level, 0.02), 1.2)
 
-        let speed: Double = 0.35 + 0.3 * Double(Seeded.unit(seed &+ 11))
+        let speed: Double = 0.3 + 0.3 * Double(Seeded.unit(seed &+ 11))
         let phase: Double = 6 * Double(Seeded.unit(seed &+ 13))
         let wander: CGFloat = reduceMotion ? 0 : CGFloat(sin(clock * speed + phase))
         let centre: CGFloat = spacing * (CGFloat(index) + 0.5)
-        let offset: CGFloat = spacing * (Seeded.unit(seed &+ 5) - 0.5) * 0.35
-        let x: CGFloat = centre + offset + spacing * 0.12 * wander
+        let offset: CGFloat = spacing * (Seeded.unit(seed &+ 5) - 0.5) * 0.3
+        let x: CGFloat = centre + offset + spacing * 0.08 * wander
 
         let swell: Double = min(max(state.height, 0), 1)
-        let baseWidth: CGFloat = spacing * (0.62 + 0.3 * Seeded.unit(seed &+ 7))
-        let stretch: CGFloat = CGFloat(0.85 + 0.6 * swell)
+        let baseWidth: CGFloat = spacing * (0.5 + 0.14 * Seeded.unit(seed &+ 7))
+        let stretch: CGFloat = CGFloat(0.9 + 0.3 * swell)
         return FleecePanelShape.Lobe(x: x, height: CGFloat(height), halfWidth: baseWidth * stretch)
     }
 
     // MARK: - Helpers
 
-    /// Outer lobes hear the sound later, so it ripples out from the middle.
+    /// Outer lobes hear the sound a moment later, so it spreads out from the middle.
     static func delay(_ index: Int) -> TimeInterval {
-        abs(Double(index) - Double(lobeCount - 1) / 2) * 0.07
+        abs(Double(index) - Double(lobeCount - 1) / 2) * 0.05
     }
 
-    /// Fixed per-lobe size, a little larger in the middle, so one or two lobes lead.
+    /// Fixed per-lobe size: largest in the middle, smaller towards the edges.
     static func weight(_ index: Int) -> Double {
-        let centre = 1 - 0.12 * abs(Double(index) - Double(lobeCount - 1) / 2)
-        return centre * (0.7 + 0.3 * Double(Seeded.unit(UInt64(index) &* 104_729 &+ 1)))
+        1 - 0.26 * abs(Double(index) - Double(lobeCount - 1) / 2)
     }
 
     private func level(at time: TimeInterval, forLobe index: Int) -> Double {
         // Nothing that old yet (just started or resumed): the sound hasn't reached this lobe.
         guard let sample = inputs.last(where: { $0.time <= time }) else { return 0 }
-        return index < Self.lobeCount / 2 ? sample.left : sample.right
+        let middle = Self.lobeCount / 2
+        if index < middle { return sample.left }
+        if index > middle { return sample.right }
+        return (sample.left + sample.right) / 2
     }
 }
 

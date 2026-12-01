@@ -8,13 +8,8 @@ struct LibraryView: View {
     @Environment(PlaybackEngine.self) private var player
     @Environment(RecorderEngine.self) private var recorder
     @Environment(StorageSettings.self) private var storage
-    @Environment(MotionSource.self) private var motion
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.isTabVisible) private var isTabVisible
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sortOrder") private var sortOrder: LibrarySortOrder = .newest
     @AppStorage("showDates") private var showDates = true
-    @AppStorage("appearance") private var appearance: AppearancePreference = .system
 
     @State private var renameTarget: Recording?
     @State private var renameText = ""
@@ -144,7 +139,6 @@ struct LibraryView: View {
                     .font(.fleeceTitle())
                     .foregroundStyle(Color.fleeceInk)
                     .accessibilityAddTraits(.isHeader)
-                    .sway(motion.jolt, depth: 9)
                 Spacer(minLength: 8)
                 viewMenu
                 moreMenu
@@ -154,9 +148,6 @@ struct LibraryView: View {
                 .foregroundStyle(Color.fleeceSecondaryInk)
         }
         .padding(.top, 8)
-        // Only the header sways; rows stay still in a long list (DESIGN §8). The row's task ends when it
-        // scrolls away, which releases the motion updates.
-        .motionSway(motion, isActive: scenePhase == .active && isTabVisible && !reduceMotion)
         .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 10, trailing: 8))
     }
 
@@ -232,16 +223,6 @@ struct LibraryView: View {
                 }
             }
             Section {
-                Picker(selection: $appearance) {
-                    ForEach(AppearancePreference.allCases) { option in
-                        Text(option.label).tag(option)
-                    }
-                } label: {
-                    Label("Appearance", systemImage: "circle.lefthalf.filled")
-                }
-                .pickerStyle(.menu)
-            }
-            Section {
                 Button {
                     showRecentlyDeleted = true
                 } label: {
@@ -249,7 +230,7 @@ struct LibraryView: View {
                 }
             }
         } label: {
-            menuLabel("Storage, appearance and Recently Deleted", systemImage: "ellipsis")
+            menuLabel("Storage and Recently Deleted", systemImage: "ellipsis")
         }
     }
 

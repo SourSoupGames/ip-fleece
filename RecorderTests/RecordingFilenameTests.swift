@@ -289,20 +289,13 @@ final class RecorderLogicTests: XCTestCase {
         XCTAssertEqual(MeterMath.normalized(.nan), 0)
     }
 
-    func testElapsedFormat() {
-        XCTAssertEqual(ElapsedTimeFormat.string(0), "00:00.0")
-        XCTAssertEqual(ElapsedTimeFormat.string(4.29), "00:04.2")
-        XCTAssertEqual(ElapsedTimeFormat.string(754.5), "12:34.5")
-        XCTAssertEqual(ElapsedTimeFormat.string(3723.4), "1:02:03.4")
-        XCTAssertEqual(ElapsedTimeFormat.string(-1), "00:00.0")
-        XCTAssertEqual(ElapsedTimeFormat.string(.nan), "00:00.0")
-    }
-
-    func testDimmedPrefix() {
-        XCTAssertEqual(ElapsedTimeFormat.dimmedPrefixLength("00:04.2"), 4)
-        XCTAssertEqual(ElapsedTimeFormat.dimmedPrefixLength("00:00.0"), 4)
-        XCTAssertEqual(ElapsedTimeFormat.dimmedPrefixLength("00:10.6"), 3)
-        XCTAssertEqual(ElapsedTimeFormat.dimmedPrefixLength("12:34.5"), 0)
-        XCTAssertEqual(ElapsedTimeFormat.dimmedPrefixLength("1:02:03.4"), 0)
+    /// The Record timer and the library durations: MM:SS, HH:MM:SS from one hour, never negative.
+    func testDurationFormat() {
+        XCTAssertEqual(DurationFormat.string(0), "00:00")
+        XCTAssertEqual(DurationFormat.string(4.9), "00:04")
+        XCTAssertEqual(DurationFormat.string(754.5), "12:34")
+        XCTAssertEqual(DurationFormat.string(3723.4), "01:02:03")
+        XCTAssertEqual(DurationFormat.string(-1), "00:00")
+        XCTAssertEqual(DurationFormat.string(.nan), "00:00")
     }
 }

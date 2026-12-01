@@ -60,15 +60,18 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 
 ## Fleece redesign
 - [ ] The home screen and Files show the name **Fleece**. Updating over the old app keeps every recording, preference and folder choice.
-- [ ] Library "•••" → Appearance: Daylight, Nightfall and Match System all switch immediately and survive a relaunch. All text is easy to read in both, including on the panels.
-- [ ] Record: the panel is moss (paper labels, pale pause blob, red record), as in mockup 01, in both appearances. The gnome stands between the timer and the panel without overlapping either (on a pale blob in Nightfall).
-- [ ] Record: the panel's top swells into round lobes that grow and merge with your voice, stretch, overshoot slightly and settle. Left-channel sound lifts the left lobes. Silence is a nearly flat edge. Pause freezes them; stop lets them sink back. It never looks like a sine wave.
-- [ ] The record button swells a little with your voice while recording.
-- [ ] Library: the sage player panel and its lobes sit fully above the tab bar. Play/pause, previous and next are all tappable. The header never scrolls under the clock.
-- [ ] Library rows: the play blob plays; on the active row it pauses and resumes. Tapping the active row's title renames. Tapping elsewhere on the active row pauses/resumes. Long-press → Rename still works.
-- [ ] The fleece texture is visible and sharp (fibrous, not blurry) on both panels.
+- [ ] Record always looks like mockup 01: paper background, dark text, light moss panel, light tab bar, dark status-bar text, whatever the phone's dark/light setting.
+- [ ] Library always looks like mockup 02: forest background, sage player, dark tab bar, light status-bar text.
+- [ ] Record: the timer reads MM:SS (no decimal) at mockup size, counts while recording, and goes back to 00:00 after you stop. Digits never fade or blur as they change.
+- [ ] A little line of text sits under the timer and changes for each take and when you come back to an idle screen.
+- [ ] The panel says "Waiting to listen…" when idle and "Listening to the room" while recording (plus Paused / Interrupted / Tucking it away… when those apply). No meter or Stereo tag.
+- [ ] Record waveform: separate rounded peaks with necks between them, biggest in the middle, rising and falling on their own with your voice. Silence is a nearly flat edge. Pause freezes; stop lets them sink back.
+- [ ] The record button swells a little with your voice; the timer gives a small bounce when recording starts. Nothing sways when you tilt the phone.
+- [ ] Library rows: play buttons in mockup 02's colours (sage, purple, buttercup), each recording always the same colour, orange when active. The play blob plays; on the active row it pauses and resumes. Tapping the active row's title renames. Long-press → Rename still works.
+- [ ] Library player: sage panel with lobes that follow the music, fully above the tab bar; play/pause, previous and next all tappable; the header never scrolls under the clock.
+- [ ] Switching tabs is instant: no fade or slide.
+- [ ] The fleece texture is visible and sharp on both panels.
 - [ ] The scrubber moves smoothly and dragging seeks exactly where you let go.
-- [ ] Rubbery motion: move or tilt the phone and the Record screen's text and gnome lag and wobble back, and so does the Library title. Buttons squash and bounce. Switching tabs springs across.
-- [ ] Turn on Reduce Motion: no wobble, sway, bounce or lobe overshoot, and everything still works.
-- [ ] Leaf button → info page: full screen (can't be swiped away). Letters jiggle constantly; poking them wobbles them; shaking scatters them under gravity; shaking again or a double tap puts them back; your finger pushes them. Done closes it.
-- [ ] With the app idle on the Record screen and the phone lying still, there's no ongoing battery drain.
+- [ ] Turn on Reduce Motion: no bounce, swell or lobe overshoot, and everything still works.
+- [ ] Leaf button → info page: full screen (can't be swiped away). Letters jiggle; shaking scatters them under gravity; shaking again or a double tap puts them back; your finger pushes them. Done closes it.
+- [ ] With the app idle on the Record screen, there's no ongoing battery drain.

@@ -165,14 +165,15 @@ final class PlaybackEngine {
         errorMessage = nil
     }
 
-    /// The current left and right output levels, 0...1, for the waveform (mono gives the same value
-    /// twice). Nil when not playing. Deliberately not observable: the player panel polls it, so the
-    /// library doesn't redraw 20 times a second.
+    /// The current left and right peak levels, 0...1, for the waveform (mono gives the same value
+    /// twice). Peaks rather than averages, so the lobes jump with each note. Nil when not playing.
+    /// Deliberately not observable: the player panel polls it, so the library doesn't redraw 20 times a
+    /// second.
     func meterLevels() -> (left: Double, right: Double)? {
         guard let player, isPlaying else { return nil }
         player.updateMeters()
-        let left = Double(MeterMath.normalized(player.averagePower(forChannel: 0)))
-        let right = player.numberOfChannels > 1 ? Double(MeterMath.normalized(player.averagePower(forChannel: 1))) : left
+        let left = Double(MeterMath.normalized(player.peakPower(forChannel: 0)))
+        let right = player.numberOfChannels > 1 ? Double(MeterMath.normalized(player.peakPower(forChannel: 1))) : left
         return (left, right)
     }
 

@@ -88,8 +88,9 @@ struct FleecePanelShape: Shape {
     /// One dome at most this tall, so two merged at full height still fit the zone.
     static let maxLobe: CGFloat = 0.82
     private static let sampleSpacing: CGFloat = 4
-    /// Smoothing radius, in samples: about 10 points of fillet at feet and necks.
-    private static let smoothing = 3
+    /// Smoothing radius, in samples: about 6 points of fillet at feet and necks, small enough to keep
+    /// the necks between lobes distinct.
+    private static let smoothing = 2
 
     func path(in rect: CGRect) -> Path {
         let top = rect.minY + lobeHeight

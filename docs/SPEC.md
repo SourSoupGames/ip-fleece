@@ -23,7 +23,7 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 
 ### Record
 - One large record button. One tap starts recording once permission is granted.
-- Shows elapsed time, a live level meter with a peak indicator, and a scrolling amplitude waveform (phase 6).
+- Shows elapsed time (MM:SS, back to 00:00 after a take is saved), a varying little line of text under it, and the connected waveform, which is the live level display. The separate L/R meter was removed at the user's request (decisions log).
 - Pause, resume and stop controls. Stop saves automatically, with no title prompt, confirmation or export.
 - A clear state indicator: recording, paused, interrupted, finalising or error.
 - Recording continues with the screen locked and in the background.
@@ -40,13 +40,13 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 - A persistent player bar shows the title, play/pause, previous/next, elapsed/total time, a scrubber, and the shuffle, repeat and continuous toggles.
 
 ### Persisted preferences (`@AppStorage`)
-Sort order, Show dates, continuous playback, shuffle, repeat mode, appearance, and the external folder bookmark. The playback queue and position persist only while the process is alive.
+Sort order, Show dates, continuous playback, shuffle, repeat mode, and the external folder bookmark. The playback queue and position persist only while the process is alive.
 
 ### Info
 A leaf button on the Record screen opens a full-screen thank-you note (it can't be swiped away). Its letters are physics bodies: they jiggle on springs with a hand-drawn boil and lean with tilt; a shake scatters them under gravity, shaking again or a double tap puts them back, and a finger pushes them around. VoiceOver reads the note and has named actions for scatter and put back.
 
 ### UI
-The Fleece visual design (`Fleece-design/DESIGN.md`, local): native controls with the Fleece palette, system fonts (rounded labels, serif titles), SF Symbols for functional icons, Dynamic Type. Appearance is Daylight, Nightfall or Match System, chosen in the Library's "•••" menu (persisted as `appearance`). The recorder panel is moss and the player panel sage in both. Motion is spring-based and rubbery: moving the phone makes the Record screen and the Library title lag and wobble back, buttons squash, tabs spring across, and the record button swells with your voice. Reduce Motion turns the decorative motion off.
+The Fleece visual design (`Fleece-design/DESIGN.md`, local): native controls with the Fleece palette, system fonts (rounded labels, serif titles), SF Symbols for functional icons, Dynamic Type. Each screen has one fixed look, as in the mockups: Record is Daylight (paper, light moss panel) and Library is Nightfall (forest, sage player). There's no appearance setting. Motion is spring-based: buttons squash, the timer bounces when a take starts, and the record button swells with your voice. There's no tilt sway and no fades or crossfades: text and screens change instantly. Reduce Motion turns the decorative motion off.
 
 ## 2. Recording format and stereo
 
@@ -203,3 +203,5 @@ In-app file import, transcription and AI, editing or trimming, multitrack record
 | Public repo | Free macOS runner minutes. No secrets in the repo. |
 | Recently Deleted instead of a confirmed direct delete | Audio is irreplaceable. A two-step delete (select, delete, confirm) in a separate screen, with restore, is safer than one confirmation. Nothing is purged automatically. |
 | `AVAudioPlayer` + own queue | Simplest option that meets the requirements. Use `AVQueuePlayer` or `AVAudioEngine` only if this demonstrably fails. |
+| No separate level meter on Record | The user preferred the mockup's panel: the waveform shows level, with a short status line instead. Stereo/mono is still in the debug readout. |
+| Fixed look per screen | Record Daylight, Library Nightfall, as in the mockups, rather than following the system appearance. |

@@ -5,7 +5,13 @@ import XCTest
 final class WaveformTests: XCTestCase {
     private let frame = 1.0 / 60
 
+    /// Every share at its maximum, so tests see the plain centre-weighted response.
+    private func fullShares() -> BlobSimulator {
+        BlobSimulator(random: { 1 })
+    }
+
     /// Steps `seconds` of frames from `start`, with a constant input.
+    @discardableResult
     private func run(_ simulator: BlobSimulator, from start: Double, seconds: Double,
                      input: (left: Double, right: Double)?, reduceMotion: Bool = false) -> Double {
         var time = start
@@ -16,50 +22,61 @@ final class WaveformTests: XCTestCase {
         return time
     }
 
-    private func meanHeight(_ simulator: BlobSimulator, _ range: Range<Int>) -> Double {
-        let heights = simulator.lobes[range].map(\.height)
-        return heights.reduce(0, +) / Double(heights.count)
-    }
+    private var middle: Int { BlobSimulator.lobeCount / 2 }
 
     func testQuietRoomStaysFlatAndLoudFillsTheZone() {
-        XCTAssertEqual(BlobSimulator.height(forMeter: 0.1), 0)
+        XCTAssertEqual(BlobSimulator.height(forMeter: 0.3), 0)
         XCTAssertEqual(BlobSimulator.height(forMeter: 1), 1)
         XCTAssertEqual(BlobSimulator.height(forMeter: .nan), 0)
     }
 
     func testSilenceStaysAtRest() {
         let simulator = BlobSimulator()
-        _ = run(simulator, from: 0, seconds: 2, input: (0.1, 0.1))
+        run(simulator, from: 0, seconds: 2, input: (0.2, 0.2))
         XCTAssertTrue(simulator.isAtRest)
     }
 
-    func testLoudSoundSwellsTheLobes() {
-        let simulator = BlobSimulator()
-        _ = run(simulator, from: 0, seconds: 1, input: (1, 1))
-        XCTAssertGreaterThan(meanHeight(simulator, 0..<BlobSimulator.lobeCount), 0.5)
+    func testLoudSoundSwellsTheMiddleMost() {
+        let simulator = fullShares()
+        run(simulator, from: 0, seconds: 1, input: (1, 1))
+        let heights = simulator.lobes.map(\.height)
+        XCTAssertGreaterThan(heights[middle], 0.8)
+        XCTAssertGreaterThan(heights[middle], heights[0])
+        XCTAssertGreaterThan(heights[middle], heights[BlobSimulator.lobeCount - 1])
     }
 
     func testLobesSettleOnceTheSoundStops() {
         let simulator = BlobSimulator()
         let loud = run(simulator, from: 0, seconds: 1, input: (1, 1))
-        _ = run(simulator, from: loud, seconds: 3, input: nil)
+        run(simulator, from: loud, seconds: 3, input: nil)
         XCTAssertTrue(simulator.isAtRest)
     }
 
     func testLeftChannelDrivesTheLeftLobes() {
-        let simulator = BlobSimulator()
-        _ = run(simulator, from: 0, seconds: 1, input: (1, 0))
-        let half = BlobSimulator.lobeCount / 2
-        XCTAssertGreaterThan(meanHeight(simulator, 0..<half), 0.4)
-        XCTAssertLessThan(abs(meanHeight(simulator, half..<BlobSimulator.lobeCount)), 0.05)
+        let simulator = fullShares()
+        run(simulator, from: 0, seconds: 1, input: (1, 0))
+        XCTAssertGreaterThan(simulator.lobes[0].height, 0.3)
+        XCTAssertGreaterThan(simulator.lobes[1].height, 0.3)
+        XCTAssertLessThan(abs(simulator.lobes[BlobSimulator.lobeCount - 1].height), 0.05)
     }
 
-    func testSoundRipplesOutFromTheMiddle() {
-        let simulator = BlobSimulator()
-        _ = run(simulator, from: 0, seconds: 0.1, input: (1, 1))
-        let middle = simulator.lobes[BlobSimulator.lobeCount / 2].height
-        let edge = simulator.lobes[BlobSimulator.lobeCount - 1].height
-        XCTAssertGreaterThan(middle, edge)
+    func testSoundSpreadsOutFromTheMiddle() {
+        let simulator = fullShares()
+        run(simulator, from: 0, seconds: 0.08, input: (1, 1))
+        XCTAssertGreaterThan(simulator.lobes[middle].height, simulator.lobes[0].height)
+    }
+
+    /// Lobes with the same centre weight still end up at different heights on a steady sound.
+    func testLobesMoveSeparately() {
+        let values: [Double] = [0.0, 1.0, 0.4, 0.9, 0.1, 0.7, 0.3, 0.8, 0.6, 0.2]
+        var cursor = 0
+        let simulator = BlobSimulator(random: {
+            defer { cursor = (cursor + 1) % values.count }
+            return values[cursor]
+        })
+        run(simulator, from: 0, seconds: 2, input: (1, 1))
+        let pairs = [(1, 3), (0, BlobSimulator.lobeCount - 1)]
+        XCTAssertTrue(pairs.contains { abs(simulator.lobes[$0.0].height - simulator.lobes[$0.1].height) > 0.05 })
     }
 
     func testAStalledFrameDoesNotExplode() {
@@ -70,7 +87,7 @@ final class WaveformTests: XCTestCase {
     }
 
     func testReduceMotionDoesNotOvershoot() {
-        let simulator = BlobSimulator()
+        let simulator = fullShares()
         var peak = 0.0
         var time = 0.0
         while time < 2 {
@@ -78,8 +95,7 @@ final class WaveformTests: XCTestCase {
             simulator.step(to: time, input: (1, 1), reduceMotion: true)
             peak = max(peak, simulator.lobes.map(\.height).max() ?? 0)
         }
-        let largest = (0..<BlobSimulator.lobeCount).map(BlobSimulator.weight).max() ?? 1
-        XCTAssertLessThanOrEqual(peak, largest + 0.02)
+        XCTAssertLessThanOrEqual(peak, BlobSimulator.weight(middle) + 0.02)
     }
 
     func testLayoutIsStableAndSpansTheWidth() {

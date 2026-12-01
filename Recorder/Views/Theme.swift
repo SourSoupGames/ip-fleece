@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The Fleece palette (Fleece-design/DESIGN.md §3). Screen colours are light/dark pairs (Daylight and
-/// Nightfall); the panels keep fixed colours in both. Text pairs were checked for at least 4.5:1
+/// The Fleece palette (Fleece-design/DESIGN.md §3). Screen colours are light/dark pairs: the Record
+/// screen always resolves them as Daylight and the Library as Nightfall (see `RootView`). The panels
+/// have fixed colours. Text pairs were checked for at least 4.5:1
 /// contrast; the decorative lobe tips aren't text.
 enum Palette {
     static let forest = UIColor(rgb: 0x293B35)
@@ -45,15 +46,13 @@ extension Color {
 
     static let fleeceRecord = Color(uiColor: Palette.red)
     static let fleecePlaying = Color(uiColor: Palette.orange)
-    static let fleeceSage = Color(uiColor: Palette.sage)
-    static let fleeceInkFixed = Color(uiColor: Palette.ink)
     static let fleeceWarning = Color(light: UIColor(rgb: 0xA2531F), dark: Palette.orange)
     /// Heart red is too light for text on paper (2.9:1) and too dark on forest, so error text shifts.
     static let fleeceErrorText = Color(light: UIColor(rgb: 0xB8322A), dark: UIColor(rgb: 0xFF7A6E))
 }
 
-/// A fleece panel's fixed colours (DESIGN §3): the recorder surface is moss and the player is sage, in
-/// both appearances, as in mockups 01 and 02.
+/// A fleece panel's fixed colours (DESIGN §3): the recorder surface is a light moss (mockup 01) and the
+/// player sage (mockup 02).
 struct PanelPalette {
     /// The lobe tips (decorative only).
     var tip: Color
@@ -66,9 +65,11 @@ struct PanelPalette {
     var controlFill: Color
     var controlGlyph: Color
 
-    static let recorder = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0x93A796)),
-                                       surface: Color(uiColor: UIColor(rgb: 0x556D5D)),
-                                       base: Color(uiColor: UIColor(rgb: 0x46594C)),
+    /// From mockup 01, with the surface nudged one step darker so its bold labels (at least 15 pt, which
+    /// counts as large text and needs 3:1) reach 3.3:1 there and about 4:1 at the base.
+    static let recorder = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xA4B4A2)),
+                                       surface: Color(uiColor: UIColor(rgb: 0x6E8673)),
+                                       base: Color(uiColor: UIColor(rgb: 0x5E7766)),
                                        text: Color(uiColor: Palette.paper),
                                        controlFill: Color(uiColor: UIColor(rgb: 0xDCE2D2)),
                                        controlGlyph: Color(uiColor: Palette.forest))
@@ -78,29 +79,6 @@ struct PanelPalette {
                                      text: Color(uiColor: Palette.forest),
                                      controlFill: Color(uiColor: Palette.forest),
                                      controlGlyph: Color(uiColor: Palette.paper))
-}
-
-/// Daylight, Nightfall, or whatever the system uses. Persisted as `appearance`.
-enum AppearancePreference: String, CaseIterable, Identifiable {
-    case system, daylight, nightfall
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .system: return "Match System"
-        case .daylight: return "Daylight"
-        case .nightfall: return "Nightfall"
-        }
-    }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .daylight: return .light
-        case .nightfall: return .dark
-        }
-    }
 }
 
 extension Font {
@@ -115,15 +93,18 @@ extension Font {
     }
 }
 
-/// Light compression with a rubbery spring on release. Reduce Motion keeps only a dimming.
+/// Squash with a rubbery spring on release. Reduce Motion keeps only a dimming while pressed.
 struct FleecePressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        // Only the squash animates, so a label that changes on tap (play → pause) swaps instantly
+        // instead of crossfading.
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.86 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.38)) { content in
+                content.scaleEffect(configuration.isPressed && !reduceMotion ? 0.86 : 1)
+            }
             .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.38), value: configuration.isPressed)
     }
 }
 
