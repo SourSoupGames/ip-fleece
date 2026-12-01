@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Deterministic pseudo-randomness for organic shapes: the same seed always gives the same shape, so
 /// nothing reshuffles between renders (DESIGN §4).
@@ -186,16 +187,29 @@ struct FleecePanelFill: View {
     var lobeHeight: CGFloat
     var lobes: (CGFloat) -> [FleecePanelShape.Lobe] = { FleecePanelShape.restingLobes(width: $0) }
 
+    /// The baked fleece nap (`Resources/fleece@2x.png`): a seamless, mid-grey tile that's neutral under
+    /// soft light, so it adds texture without shifting the palette.
+    private static let fleece: Image? = UIImage(named: "fleece").map { Image(uiImage: $0) }
+
     var body: some View {
         GeometryReader { geometry in
             let height = geometry.size.height
             let split = height > 0 ? min(0.9, max(0, lobeHeight / height)) : 0
-            FleecePanelShape(lobes: lobes(geometry.size.width), lobeHeight: lobeHeight)
-                .fill(LinearGradient(stops: [
+            let shape = FleecePanelShape(lobes: lobes(geometry.size.width), lobeHeight: lobeHeight)
+            ZStack {
+                shape.fill(LinearGradient(stops: [
                     .init(color: .fleeceSurfaceTip, location: 0),
                     .init(color: .fleeceSurface, location: split),
                     .init(color: .fleeceSurfaceBase, location: 1),
                 ], startPoint: .top, endPoint: .bottom))
+                if let fleece = Self.fleece {
+                    shape.fill(ImagePaint(image: fleece, scale: 1))
+                        .blendMode(.softLight)
+                        .opacity(0.6)
+                }
+            }
+            // Keeps the soft-light blend inside the panel instead of reaching the content behind it.
+            .compositingGroup()
         }
         .accessibilityHidden(true)
     }
