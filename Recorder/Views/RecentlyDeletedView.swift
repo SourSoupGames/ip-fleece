@@ -75,7 +75,7 @@ struct RecentlyDeletedView: View {
         } message: {
             Text("This frees \(totalSizeText) and can't be undone.")
         }
-        .alert("Recorder", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .alert("Fleece", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(message ?? "")

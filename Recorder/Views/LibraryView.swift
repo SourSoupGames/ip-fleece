@@ -44,6 +44,8 @@ struct LibraryView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color.fleeceBackground)
             .navigationTitle("All recordings")
             .refreshable {
                 await store.refresh()
@@ -53,7 +55,7 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("No recordings", systemImage: "waveform")
                     } description: {
-                        Text(store.loadError ?? "Recordings you make appear here. Files copied into On My iPhone → Recorder with the Files app appear after a refresh.")
+                        Text(store.loadError ?? "Recordings you make appear here. Files copied into On My iPhone → Fleece with the Files app appear after a refresh.")
                     }
                 }
             }
@@ -92,7 +94,7 @@ struct LibraryView: View {
                     PlayerBar()
                 }
             }
-            .alert("Recorder", isPresented: isShowingMessage) {
+            .alert("Fleece", isPresented: isShowingMessage) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(message ?? "")
@@ -200,7 +202,7 @@ struct LibraryView: View {
 
     private var locationDescription: String {
         switch storage.state {
-        case .local: return "Saving to On My iPhone → Recorder"
+        case .local: return "Saving to On My iPhone → Fleece"
         case .resolving: return "Opening \(folderDisplayName)…"
         case .external: return "Saving to \(folderDisplayName)"
         case .unavailable: return "\(folderDisplayName) is unavailable. Saving on this iPhone."

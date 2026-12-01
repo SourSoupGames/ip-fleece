@@ -2,6 +2,8 @@
 
 Personal-use iOS audio recorder and demo library for a musician, modelled on the Samsung Galaxy Voice Recorder. It captures song ideas, rehearsals, vocals and acoustic instruments, then plays the collection back continuously or shuffled. It is not for the App Store.
 
+The app is displayed as **Fleece** (`CFBundleDisplayName`). The bundle ID, target, product name, IPA and internal folders (`Application Support/Recorder/…`) stay `Recorder`. Never rename those. The visual design direction is `Fleece-design/DESIGN.md`, which is local only (gitignored).
+
 **The full product spec is in `docs/SPEC.md`.** Read the relevant section before working on a feature. `docs/DEVICE_CHECKLIST.md` is the developer's on-phone test list.
 
 ## Principles

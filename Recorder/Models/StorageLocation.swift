@@ -4,7 +4,7 @@ import os
 
 /// Local storage locations (SPEC §5, §6).
 enum StorageLocation {
-    /// The library: `Documents/`, visible in Files as On My iPhone → Recorder.
+    /// The library: `Documents/`, visible in Files as On My iPhone → Fleece (the display name).
     static var libraryDirectory: URL {
         URL.documentsDirectory
     }

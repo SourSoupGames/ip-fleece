@@ -6,14 +6,15 @@ import UIKit
 struct RecordView: View {
     @Environment(RecorderEngine.self) private var engine
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isTabVisible) private var isTabVisible
     @Environment(\.openURL) private var openURL
     @AppStorage("showAudioDebug") private var showDebug = false
     @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 68
     @ScaledMetric(relativeTo: .title2) private var pauseButtonSize: CGFloat = 56
 
-    /// Meters poll only while a take is active, the view is on screen and the app is in the foreground.
+    /// Meters poll only while a take is active, the tab is on screen and the app is in the foreground.
     private var metersShouldRun: Bool {
-        scenePhase == .active && engine.state.isTakeActive
+        scenePhase == .active && isTabVisible && engine.state.isTakeActive
     }
 
     var body: some View {
@@ -44,6 +45,7 @@ struct RecordView: View {
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
+            .background(Color.fleeceBackground)
             .navigationTitle("Record")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

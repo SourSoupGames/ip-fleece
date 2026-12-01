@@ -5,6 +5,8 @@ import SwiftUI
 /// flanked by previous and next.
 struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isTabVisible) private var isTabVisible
     @State private var scrubPosition: TimeInterval = 0
     @State private var isScrubbing = false
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
@@ -18,7 +20,8 @@ struct PlayerBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Re-reads the position about four times a second, only while playing. Advancing and
             // stopping never depend on this.
-            TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying || isScrubbing)) { _ in
+            TimelineView(.animation(minimumInterval: 0.25,
+                                    paused: !player.isPlaying || isScrubbing || !isTabVisible || scenePhase != .active)) { _ in
                 scrubber(position: isScrubbing ? scrubPosition : player.position)
             }
             modeToggles

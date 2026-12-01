@@ -52,7 +52,12 @@ struct RecorderApp: App {
     }
 }
 
-/// Two tabs (SPEC §1). Switching tabs never touches the engines.
+private enum AppTab: Hashable {
+    case record, library
+}
+
+/// Two tabs (SPEC §1). Both screens stay alive in a ZStack, so switching never recreates them or
+/// touches the engines; the hidden one gets `isTabVisible == false` and stops its timers.
 ///
 /// `followStorage()` points the library at the active folder: the external one when it's reachable,
 /// otherwise `Documents/` (the fallback in SPEC §5).
@@ -61,14 +66,18 @@ private struct RootView: View {
     @Environment(RecordingStore.self) private var store
     @Environment(StorageSettings.self) private var storage
     @Environment(\.scenePhase) private var scenePhase
+    @State private var tab: AppTab = .record
 
     var body: some View {
-        TabView {
-            RecordView()
-                .tabItem { Label("Record", systemImage: "mic.fill") }
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "list.bullet") }
+        ZStack {
+            screen(.record) { RecordView() }
+            screen(.library) { LibraryView() }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FleeceTabBar(selection: $tab)
+        }
+        .background(Color.fleeceBackground.ignoresSafeArea())
+        .tint(Color.fleeceSecondaryInk)
         .task {
             // Recovery runs first so recovered files are in the first listing; waiting transfers are
             // retried once the folder is known.
@@ -102,5 +111,58 @@ private struct RootView: View {
 
     private func followStorage() {
         store.setLocation(externalFolder: storage.activeFolder, tracksTransfers: storage.hasExternalPreference)
+    }
+
+    private func screen<Content: View>(_ which: AppTab, @ViewBuilder content: () -> Content) -> some View {
+        let isVisible = tab == which
+        return content()
+            .environment(\.isTabVisible, isVisible)
+            .opacity(isVisible ? 1 : 0)
+            .scaleEffect(isVisible ? 1 : 0.985)
+            .allowsHitTesting(isVisible)
+            .accessibilityHidden(!isVisible)
+    }
+}
+
+/// The pill tab bar (mockups 01 and 02). The selected capsule slides between items on a spring.
+private struct FleeceTabBar: View {
+    @Binding var selection: AppTab
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 4) {
+            item(.record, title: "Record", systemImage: "mic.fill")
+            item(.library, title: "Library", systemImage: "music.note.list")
+        }
+        .padding(6)
+        .background(Color.fleeceBar, in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+    }
+
+    private func item(_ tab: AppTab, title: String, systemImage: String) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.68)) {
+                selection = tab
+            }
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.fleeceLabel(.headline, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.fleeceInk : Color.fleeceSecondaryInk)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(Color.fleeceBarSelected)
+                            .matchedGeometryEffect(id: "selected", in: namespace)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(FleecePressStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
