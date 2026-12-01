@@ -35,7 +35,7 @@ Recorder/
   Views/    RecordView, LibraryView, PlayerBar, RecordingRow, LiveWaveformView
   Resources/Assets.xcassets
 RecorderTests/   RecordingFilenameTests, PlaybackQueueTests, RecordingStoreTests
-.github/workflows/build.yml
+.github/workflows/build.yml, test.yml
 docs/SPEC.md, docs/DEVICE_CHECKLIST.md
 ```
 Add files when a phase needs them. Don't scaffold empty ones.
@@ -43,7 +43,7 @@ Add files when a phase needs them. Don't scaffold empty ones.
 ## Build (CI)
 - Runner `macos-15` (or a current image). Pin an Xcode version that the runner image manifest lists, never "latest". Pin action and XcodeGen versions. Log `xcodebuild -version`, `swift --version` and `xcodegen --version`.
 - Cancel superseded runs on the same branch with workflow concurrency.
-- Steps: `xcodegen generate`, then the unsigned device build, then packaging, then upload. All shell steps use `set -euo pipefail`.
+- `build.yml` (push, PR, manual) only does `xcodegen generate`, the unsigned device build, packaging and upload. All shell steps use `set -euo pipefail`.
 
 ```bash
 xcodebuild -project Recorder.xcodeproj -scheme Recorder -configuration Release \
@@ -57,7 +57,7 @@ mkdir -p ipa-staging/Payload && cp -R "$APP" ipa-staging/Payload/
 unzip -l Recorder.ipa | grep -q 'Payload/Recorder.app/Info.plist'
 ```
 - Upload `Recorder.ipa` on success, and the build log in all cases.
-- Unit tests (XCTest) run on a simulator chosen from `xcrun simctl list devices available`. Never hard-code a simulator name. Tests cover pure logic and temp-directory file operations only, never the mic, iCloud or lock screen.
+- Unit tests (XCTest) run only from the manually triggered `test.yml`, on a simulator chosen from `xcrun simctl list devices available`. Never hard-code a simulator name. Tests cover pure logic and temp-directory file operations only, never the mic, iCloud or lock screen.
 - Never put credentials, certificates or provisioning profiles in the repo or CI.
 - `.gitignore`: `*.xcodeproj`, `build/`, `ipa-staging/`, `*.ipa`, DerivedData.
 
@@ -69,7 +69,7 @@ unzip -l Recorder.ipa | grep -q 'Payload/Recorder.app/Info.plist'
 5. **Storage resilience.** External folder, bookmarks, coordinated transfer and retry, iCloud placeholders, recovery UI, interruption and route-change hardening.
 6. **Polish.** Scrolling waveform, accessibility, large-library performance, timer and battery checks, full regression pass.
 
-Each phase ends with a green build and a short list of device checks for the user.
+Each phase ends with a green build (tests are run manually) and a short list of device checks for the user.
 
 ## Working rules
 - Say which phase and spec section a change addresses. Make one complete, compiling change, not several partial ones.
