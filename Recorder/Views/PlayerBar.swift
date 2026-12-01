@@ -1,35 +1,26 @@
 import SwiftUI
 
-/// The player bar (SPEC §1): title, play/pause, elapsed/total time and a scrubber. Next/previous and the
-/// continuous, shuffle and repeat toggles arrive in phase 4.
+/// The player bar (SPEC §1): title, scrubber, the continuous/shuffle/repeat toggles and the transport.
+/// Layout follows design inspo/samsung.jpg: a pill of labelled toggles above a large play button
+/// flanked by previous and next.
 struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
     @State private var scrubPosition: TimeInterval = 0
     @State private var isScrubbing = false
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                Text(player.current?.title ?? "")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    player.toggle()
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3)
-                        .frame(width: 44, height: 44)
-                        .background(.quaternary, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-            }
+        VStack(spacing: 8) {
+            Text(player.current?.title ?? "")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             // Re-reads the position about four times a second, only while playing. Advancing and
             // stopping never depend on this.
             TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying || isScrubbing)) { _ in
                 scrubber(position: isScrubbing ? scrubPosition : player.position)
             }
+            modeToggles
+            transport
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -63,6 +54,91 @@ struct PlayerBar: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: - Toggles and transport
+
+    private var modeToggles: some View {
+        let modes = player.modes
+        return HStack(spacing: 0) {
+            modeButton("Continuous", systemImage: "infinity", isOn: modes.continuous) {
+                player.setContinuous(!modes.continuous)
+            }
+            modeButton("Shuffle", systemImage: "shuffle", isOn: modes.shuffle) {
+                player.setShuffle(!modes.shuffle)
+            }
+            modeButton(repeatLabel(modes.repeatMode), systemImage: modes.repeatMode == .one ? "repeat.1" : "repeat",
+                       isOn: modes.repeatMode != .off) {
+                player.setRepeat(nextRepeat(after: modes.repeatMode))
+            }
+        }
+        .padding(.vertical, 6)
+        .background(.quaternary, in: Capsule())
+    }
+
+    private func modeButton(_ title: String, systemImage: String, isOn: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: systemImage)
+                    .font(.body)
+                Text(title)
+                    .font(.caption2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .foregroundStyle(isOn ? Color.red : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+
+    private var transport: some View {
+        HStack(spacing: 36) {
+            Button {
+                player.previous()
+            } label: {
+                Image(systemName: "backward.end.fill")
+                    .font(.title2)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Previous")
+            Button {
+                player.toggle()
+            } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.title)
+                    .frame(width: 60, height: 60)
+                    .background(.quaternary, in: Circle())
+            }
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            Button {
+                player.next()
+            } label: {
+                Image(systemName: "forward.end.fill")
+                    .font(.title2)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Next")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func repeatLabel(_ mode: RepeatMode) -> String {
+        switch mode {
+        case .off: return "Repeat"
+        case .all: return "Repeat all"
+        case .one: return "Repeat one"
+        }
+    }
+
+    private func nextRepeat(after mode: RepeatMode) -> RepeatMode {
+        switch mode {
+        case .off: return .all
+        case .all: return .one
+        case .one: return .off
         }
     }
 }

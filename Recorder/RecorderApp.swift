@@ -21,7 +21,7 @@ final class AppServices {
         // Recording and playback are mutually exclusive (SPEC §7): a starting recording stops playback.
         session.willStartRecording = { [weak player] in player?.stop() }
         // The player releases a file before it leaves the library, and follows renames (SPEC §9).
-        store.willRemoveRecording = { [weak player] id in player?.releaseIfCurrent(id) }
+        store.willRemoveRecording = { [weak player] id in player?.recordingWillBeRemoved(id) }
         store.didRenameRecording = { [weak player] recording in
             player?.updateReference(id: recording.id, url: recording.url, title: recording.displayTitle())
         }

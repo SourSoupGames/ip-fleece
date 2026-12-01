@@ -32,6 +32,9 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] Lock-screen and Control Centre controls work: play/pause, next/previous, seek.
 - [ ] Unplugging headphones pauses playback. Playback over Bluetooth headphones sounds normal.
 - [ ] The preferences (sort, shuffle, repeat, continuous, dates) survive a relaunch.
+- [ ] Next on the last track (repeat off) stops playback. Continuous off stops at the end of each track, but Next and Previous still work.
+- [ ] After a phone call or Siri, playback stays paused until you press play.
+- [ ] Tapping the playing row still opens inline rename, and the scrubber still drags smoothly.
 
 ## Phase 5 — Storage resilience
 - [ ] Choosing an iCloud Drive folder works and survives a relaunch.

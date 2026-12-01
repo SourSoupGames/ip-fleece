@@ -212,7 +212,11 @@ struct LibraryView: View {
             message = AudioSessionError.recordingInProgress.localizedDescription
             return
         }
-        player.play(PlaybackItem(id: recording.id, url: recording.url, title: recording.displayTitle()))
+        // The queue follows the sort order the user is looking at (SPEC §8).
+        let items = store.sorted(sortOrder).map {
+            PlaybackItem(id: $0.id, url: $0.url, title: $0.displayTitle())
+        }
+        player.play(PlaybackItem(id: recording.id, url: recording.url, title: recording.displayTitle()), in: items)
     }
 
     // MARK: - Actions
