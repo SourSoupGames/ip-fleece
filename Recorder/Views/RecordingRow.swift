@@ -47,7 +47,7 @@ struct RecordingRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(isPlaying ? "Pauses playback" : "Plays the recording")
+        .accessibilityHint(isCurrent ? "Renames the recording" : "Plays the recording")
     }
 
     private var durationText: String {

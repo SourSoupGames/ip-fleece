@@ -20,6 +20,7 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 
 ## Phase 3 — Library and playback
 - [ ] Rows show the title or date, the duration and the size. The "Show dates" toggle works for named and unnamed recordings.
+- [ ] Tapping another row plays it from the start. Tapping the active row (playing or paused) opens inline rename without affecting playback. A quick double-tap doesn't open rename. Long-press Rename also works.
 - [ ] Rename keeps the date and extension. Clearing the title reverts to the date-only name. A duplicate name gets ` (2)`.
 - [ ] Every sort option works. Files copied in or out with the Files app appear after a refresh.
 - [ ] Play, pause and scrub work. Share works. Delete moves the file to Recently Deleted; restoring brings it back under its name; permanent delete (select, Delete, confirm) actually removes the file.

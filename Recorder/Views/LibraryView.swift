@@ -11,6 +11,8 @@ struct LibraryView: View {
 
     @State private var renameTarget: Recording?
     @State private var renameText = ""
+    @State private var lastTap: (id: UUID, date: Date)?
+    @FocusState private var isRenameFocused: Bool
     @State private var message: String?
     @State private var showRecentlyDeleted = false
 
@@ -71,15 +73,6 @@ struct LibraryView: View {
                     PlayerBar()
                 }
             }
-            .alert("Rename", isPresented: isRenaming, presenting: renameTarget) { recording in
-                TextField("Title", text: $renameText)
-                Button("Cancel", role: .cancel) {}
-                Button("Rename") {
-                    commitRename(recording, title: renameText)
-                }
-            } message: { _ in
-                Text("Leave the title empty to use the recording date.")
-            }
             .alert("Recorder", isPresented: isShowingMessage) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -90,6 +83,9 @@ struct LibraryView: View {
                     message = newValue
                     player.dismissError()
                 }
+            }
+            .onChange(of: isRenameFocused) { _, focused in
+                if !focused { finishRename() }
             }
         }
     }
@@ -145,7 +141,21 @@ struct LibraryView: View {
 
     // MARK: - Rows
 
+    @ViewBuilder
     private func row(for recording: Recording) -> some View {
+        if renameTarget?.id == recording.id {
+            TextField(recording.displayTitle(), text: $renameText)
+                .focused($isRenameFocused)
+                .submitLabel(.done)
+                .onSubmit { finishRename() }
+                .onAppear { isRenameFocused = true }
+                .accessibilityLabel("Title")
+        } else {
+            playRow(for: recording)
+        }
+    }
+
+    private func playRow(for recording: Recording) -> some View {
         let isCurrent = player.current?.id == recording.id
         return Button {
             tap(recording)
@@ -187,8 +197,17 @@ struct LibraryView: View {
         }
     }
 
-    /// Tapping a row plays it; tapping the playing row toggles. A tap never starts a rename.
+    /// Tapping the active row renames it without touching playback; any other row plays from the start.
     private func tap(_ recording: Recording) {
+        // The second half of a double-tap is ignored, so it can't open rename.
+        let now = Date()
+        if let lastTap, lastTap.id == recording.id, now.timeIntervalSince(lastTap.date) < 0.5 { return }
+        lastTap = (recording.id, now)
+        finishRename()
+        if player.current?.id == recording.id {
+            beginRename(recording)
+            return
+        }
         guard recorder.state.canStart else {
             message = AudioSessionError.recordingInProgress.localizedDescription
             return
@@ -198,20 +217,23 @@ struct LibraryView: View {
 
     // MARK: - Actions
 
-    private var isRenaming: Binding<Bool> {
-        Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })
-    }
-
     private var isShowingMessage: Binding<Bool> {
         Binding(get: { message != nil }, set: { if !$0 { message = nil } })
     }
 
     private func beginRename(_ recording: Recording) {
+        finishRename()
         renameText = recording.title ?? ""
         renameTarget = recording
     }
 
-    private func commitRename(_ recording: Recording, title: String) {
+    /// Commits the inline rename, if one is open. An unchanged title is left alone, so a copied-in file
+    /// isn't converted to a canonical name just by opening the field.
+    private func finishRename() {
+        guard let recording = renameTarget else { return }
+        renameTarget = nil
+        let title = renameText
+        guard title != (recording.title ?? "") else { return }
         Task {
             do {
                 try await store.rename(recording, to: title)

@@ -31,7 +31,7 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 ### Library
 - Lists the audio files in the active storage folder, plus any local recordings that are pending transfer or recovery (clearly marked).
 - Each row shows the display name, duration and size, with the date as secondary text when "Show dates" is on. Unnamed recordings always show their date as the title. Dates show to the minute on a 24-hour clock in every locale.
-- Tapping a row plays it. Tapping the currently playing row toggles play/pause. Rename, share and delete are in a context menu or swipe actions. A second tap never triggers rename.
+- Tapping a row that isn't the active recording plays it from the start and makes it active. Tapping the active row (playing or paused) opens an inline rename and doesn't change playback. A second tap on a row within about 0.5 s is ignored, so a double-tap doesn't open rename. Play/pause is in the player bar. Rename, share and delete are also in a context menu or swipe actions.
 - Sort options: date (newest/oldest), name, duration, size. The default is newest first.
 - Delete moves the file into **Recently Deleted** (no confirmation, because it can be undone). A toolbar button at the top right of the Library opens it. There the user selects recordings, then restores them or deletes them permanently; permanent deletion needs a confirmation. Recently Deleted is never emptied automatically. Never delete an active recording or a recovery file through an ordinary library action.
 - Pull to refresh, plus automatic refresh on returning to the foreground and after record, rename, delete and transfer.

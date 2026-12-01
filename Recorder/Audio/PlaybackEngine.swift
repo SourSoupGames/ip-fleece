@@ -46,12 +46,8 @@ final class PlaybackEngine {
 
     // MARK: - Controls
 
-    /// Plays `item` from the start, or toggles if it's already the loaded track.
+    /// Plays `item` from the start.
     func play(_ item: PlaybackItem) {
-        if current?.id == item.id, player != nil {
-            toggle()
-            return
-        }
         start(item)
     }
 
