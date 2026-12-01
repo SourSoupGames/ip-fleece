@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     # CI overrides this with the GitHub run number so each sideloaded update is distinguishable.
     CURRENT_PROJECT_VERSION: "1"
 
@@ -39,3 +39,25 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: Recorder uses the microphone to record audio.
+        # Recording continues with the screen locked (SPEC §7).
+        UIBackgroundModes:
+          - audio
+        # Documents/ appears in Files as On My iPhone → Recorder (SPEC §5).
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    scheme:
+      testTargets:
+        - RecorderTests
+
+  RecorderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: RecorderTests
+    dependencies:
+      - target: Recorder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukehaney.recorder.tests
+        GENERATE_INFOPLIST_FILE: YES
