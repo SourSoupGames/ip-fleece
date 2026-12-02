@@ -17,3 +17,9 @@ Still not wired up:
 
 Never bundle anything from `Fleece-design/environment/` or `Fleece-design/references/`: those are
 style references (some are stock images). Plants are drawn in code in their line style.
+
+The long-take recorder garden uses two transparent 3× foliage banks
+(`recorder-bank-left` and `recorder-bank-right`), based on the approved botanical mockup.
+The gnome artwork is unchanged. The shoots are drawn by `GardenView` and reveal with the active-take timer,
+so the plants remain still when a take is paused. The neutral, tileable short-pile fleece texture is
+regenerated with `tools/make_fleece.py`; the tint and padded contour lighting are applied in the app.

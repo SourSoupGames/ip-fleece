@@ -35,6 +35,19 @@ final class IdleBloomTests: XCTestCase {
 
 /// Recording growth's timing (DESIGN §5).
 final class RecordingGrowthTests: XCTestCase {
+    func testShelterGrowsAsymmetricallyAroundTheGnome() {
+        XCTAssertEqual(RecordingGrowth.shelter(0, right: false), 0)
+        XCTAssertEqual(RecordingGrowth.shelter(0, right: true), 0)
+        let atMinute = RecordingGrowth.level(elapsed: 64)
+        let left = RecordingGrowth.shelter(atMinute, right: false)
+        let right = RecordingGrowth.shelter(atMinute, right: true)
+        XCTAssertGreaterThan(right, 0)
+        XCTAssertGreaterThan(left, right)
+        XCTAssertGreaterThan(RecordingGrowth.canopy(atMinute), 0)
+        XCTAssertEqual(RecordingGrowth.canopy(1), 1)
+        XCTAssertEqual(RecordingGrowth.shelter(1, right: true), 1)
+    }
+
     func testQuietStartThenGrowsWithActiveTimeAndHolds() {
         XCTAssertEqual(RecordingGrowth.level(elapsed: 0), 0)
         XCTAssertEqual(RecordingGrowth.level(elapsed: 8), 0)

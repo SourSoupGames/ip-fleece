@@ -92,7 +92,7 @@ struct RecordView: View {
                 }
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
-                // Full width, with its ground at the gnome's feet.
+                // Full-width clearing anchored at the gnome’s feet.
                 .background {
                     GardenView(level: growth,
                                swaying: engine.state == .recording && metersShouldRun && !reduceMotion

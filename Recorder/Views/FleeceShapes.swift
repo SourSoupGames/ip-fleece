@@ -271,7 +271,7 @@ struct FleecePanelFill: View {
                 if let fleece = Self.fleece {
                     var nap = fabric
                     nap.blendMode = .softLight
-                    nap.opacity = 0.66
+                    nap.opacity = 0.73
                     nap.fill(everything, with: .tiledImage(fleece))
                 }
                 // Keep the fabric only inside the melted silhouette. Filters apply in reverse order of
