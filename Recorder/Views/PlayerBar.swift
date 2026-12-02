@@ -35,11 +35,13 @@ struct PlayerBar: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
+                .dreamFloat(10, reach: 0.8)
             // Redrawn every display frame while playing, so progress moves fluidly. Only this subview
             // redraws; advancing and stopping never depend on it.
             TimelineView(.animation(paused: !player.isPlaying || dragPosition != nil || !isOnScreen)) { _ in
                 progress(position: player.position)
             }
+            .dreamFloat(17, reach: 0.35)
             transport
         }
         .foregroundStyle(palette.text)
@@ -48,6 +50,7 @@ struct PlayerBar: View {
         .padding(.bottom, 10)
         .background(
             LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
+                .dreamFloat(18, reach: 0.2)
         )
         .padding(.horizontal, 12)
         .task(id: player.isPlaying && isOnScreen) {
@@ -78,6 +81,7 @@ struct PlayerBar: View {
         return modeButton("Continuous", systemImage: "infinity", isOn: isOn, value: isOn ? "On" : "Off", seed: 21) {
             player.setContinuous(!isOn)
         }
+        .dreamFloat(14)
     }
 
     private var shuffleButton: some View {
@@ -85,6 +89,7 @@ struct PlayerBar: View {
         return modeButton("Shuffle", systemImage: "shuffle", isOn: isOn, value: isOn ? "On" : "Off", seed: 22) {
             player.setShuffle(!isOn)
         }
+        .dreamFloat(15)
     }
 
     private var repeatButton: some View {
@@ -93,6 +98,7 @@ struct PlayerBar: View {
                           value: repeatValue(mode), seed: 23) {
             player.setRepeat(nextRepeat(after: mode))
         }
+        .dreamFloat(16)
     }
 
     /// An "on" toggle sits on a filled blob, so its state shows by shape as well as colour.
@@ -178,6 +184,7 @@ struct PlayerBar: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Previous")
+            .dreamFloat(11)
             Button {
                 player.toggle()
             } label: {
@@ -192,6 +199,7 @@ struct PlayerBar: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .dreamFloat(12)
             Button {
                 player.next()
             } label: {
@@ -201,6 +209,7 @@ struct PlayerBar: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Next")
+            .dreamFloat(13)
         }
         .buttonStyle(FleecePressStyle())
     }

@@ -8,6 +8,8 @@ struct LibraryView: View {
     @Environment(PlaybackEngine.self) private var player
     @Environment(RecorderEngine.self) private var recorder
     @Environment(StorageSettings.self) private var storage
+    @Environment(\.isTabVisible) private var isTabVisible
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("sortOrder") private var sortOrder: LibrarySortOrder = .newest
     @AppStorage("showDates") private var showDates = true
 
@@ -18,6 +20,14 @@ struct LibraryView: View {
     @State private var message: String?
     @State private var showRecentlyDeleted = false
     @State private var showFolderPicker = false
+    @State private var bloom = IdleBloom()
+
+    /// Idle Bloom runs only while music plays on this page in the foreground, with nothing open over it
+    /// (DESIGN §6). Automatic track changes keep `isPlaying` true, so they don't reset it.
+    private var bloomRuns: Bool {
+        player.isPlaying && isTabVisible && scenePhase == .active && renameTarget == nil
+            && !showRecentlyDeleted && !showFolderPicker && message == nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,7 +58,10 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.fleeceBackground)
+            .background {
+                Color.fleeceBackground
+                    .overlay { BloomBackdrop() }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 await store.refresh()
@@ -74,11 +87,13 @@ struct LibraryView: View {
                         PlayerBar()
                     }
                     tabBar
+                        .dreamFloat(40, reach: 0.5)
                 }
             }
             // With the navigation bar hidden, rows would scroll under the clock: cover the status bar.
             .overlay(alignment: .top) {
                 Color.fleeceBackground
+                    .overlay { BloomTint() }
                     .ignoresSafeArea(edges: .top)
                     .frame(height: 0)
             }
@@ -99,7 +114,13 @@ struct LibraryView: View {
             .onChange(of: sortOrder, initial: true) {
                 store.loadsAllMetadata = sortOrder == .duration
             }
+            .onChange(of: bloomRuns, initial: true) {
+                bloom.setRunning(bloomRuns)
+            }
+            // Any touch (tap, scroll, scrub, swipe, menu) settles the bloom; the touch itself still works.
+            .background(TouchObserver { bloom.touched() })
         }
+        .environment(bloom)
     }
 
     // MARK: - Sections
@@ -136,13 +157,22 @@ struct LibraryView: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 0) {
                 HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 40)
-                Spacer(minLength: 8)
+                    .dreamFloat(1)
+                Spacer(minLength: 4)
+                BloomGnome()
+                    .frame(width: 52, height: 56)
+                    .dreamFloat(5, reach: 0.7)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
                 viewMenu
+                    .dreamFloat(2)
                 moreMenu
+                    .dreamFloat(3)
             }
             Text("\(count) little idea\(count == 1 ? "" : "s")")
                 .font(.fleeceLabel(.subheadline))
                 .foregroundStyle(Color.fleeceSecondaryInk)
+                .dreamFloat(4, reach: 0.6)
         }
         .padding(.top, 8)
         .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 10, trailing: 8))
