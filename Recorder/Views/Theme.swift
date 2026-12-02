@@ -96,9 +96,10 @@ struct PanelPalette {
         return palette
     }
 
-    static let player = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xCAD4C1)),
-                                     surface: Color(uiColor: UIColor(rgb: 0xB7C4AE)),
-                                     base: Color(uiColor: Palette.sage),
+    /// A touch paler than mockup 02, as in new-mockups/4.png.
+    static let player = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xD7DFCB)),
+                                     surface: Color(uiColor: UIColor(rgb: 0xC4CFB9)),
+                                     base: Color(uiColor: UIColor(rgb: 0xB5C2AA)),
                                      text: Color(uiColor: Palette.forest),
                                      controlFill: Color(uiColor: Palette.forest),
                                      controlGlyph: Color(uiColor: Palette.paper),

@@ -5,9 +5,9 @@ import UIKit.UIGestureRecognizerSubclass
 /// Idle Bloom (DESIGN §6, new-mockups/4.png): while music plays on the visible Library and nobody touches
 /// the screen, the page slowly turns into a sunlit dream. Forest green warms through moss and olive to
 /// butter yellow, sun rays fall from the top corner, pollen drifts and glints, vines grow over the page
-/// and along the gaps between rows, the rows waver like heat haze, a gnome turns up, and every
-/// icon, label and title drifts a little way from home as if underwater, nudging each other aside and
-/// leaning lazily as the phone tilts. Any touch springs them home and lets the growth settle, while the
+/// and along the gaps between rows, the rows waver like heat haze, a gnome turns up, and each row and
+/// heading bobs a few points and tilts a couple of degrees as if underwater (4.png keeps the layout:
+/// nothing wanders off), leaning lazily as the phone tilts. The player and tab bar stay put. Any touch springs them home and lets the growth settle, while the
 /// touch still does its job.
 ///
 /// One clock drives the growth: the level comes from how long the current undisturbed listen has lasted,
@@ -208,9 +208,9 @@ final class IdleBloom {
     }
 
     /// How far (points) a floating thing may wander before a soft leash draws it back: it grows with the
-    /// drift, so the page loosens gradually.
+    /// drift, so the page loosens gradually, but stays small enough that rows never cross (4.png).
     nonisolated static func reach(drift: Double) -> Double {
-        12 + 58 * min(max(drift, 0), 1)
+        3 + 7 * min(max(drift, 0), 1)
     }
 
     /// The leash's extra pull (points per second²) at `offset` from home: none within `reach`, then a
@@ -247,8 +247,8 @@ final class IdleBloom {
             guard var body = bodies[id] else { continue }
             let seed = id &* 0x2545_F491
             let p = (0..<5).map { Double(Seeded.unit(seed &+ UInt64($0))) * 6.28 }
-            let current = CGVector(dx: 9 * (sin(time * 0.17 + p[0]) + 0.6 * sin(time * 0.41 + p[1])),
-                                   dy: 9 * (cos(time * 0.15 + p[2]) + 0.6 * cos(time * 0.37 + p[3])))
+            let current = CGVector(dx: 4 * (sin(time * 0.17 + p[0]) + 0.6 * sin(time * 0.41 + p[1])),
+                                   dy: 4 * (cos(time * 0.15 + p[2]) + 0.6 * cos(time * 0.37 + p[3])))
             var ax = -stiffness * body.offset.dx - damping * body.velocity.dx
             var ay = -stiffness * body.offset.dy - damping * body.velocity.dy
             if body.solid && !recalling {
@@ -266,11 +266,14 @@ final class IdleBloom {
             }
             body.offset.dx += body.velocity.dx * dt
             body.offset.dy += body.velocity.dy * dt
-            // A slight, slow lean, capped at a few degrees; comes upright smoothly on recall.
+            // A slow whole-piece tilt of a couple of degrees (4.png's askew rows); comes upright smoothly
+            // on recall.
             let twist = recalling ? 150.0 : 3.0
             let spinDamping = recalling ? 2 * twist.squareRoot() * 0.7 : 3.0
-            body.spin += (-twist * body.angle - spinDamping * body.spin + 1.5 * drift * sin(time * 0.25 + p[4])) * dt
-            body.angle = min(max(body.angle + body.spin * dt, -5), 5)
+            // Mostly anticlockwise, as in the mockup, each piece breathing between about 1° and 3°.
+            let slant = (p[4] < 4.4 ? -1.0 : 1.0) * (1.2 + 0.8 * sin(time * 0.13 + p[4]))
+            body.spin += (-twist * (body.angle - slant * 1.6 * drift) - spinDamping * body.spin) * dt
+            body.angle = min(max(body.angle + body.spin * dt, -3.5), 3.5)
             bodies[id] = body
         }
         if !recalling {
@@ -524,101 +527,20 @@ struct BloomBackdrop: View {
             let still = reduceMotion || bloom.lowPower
             let pollen = still ? 0 : IdleBloom.stage(level, from: 0.05, to: 0.35)
             let tilt = still ? .zero : bloom.tilt(at: time)
-            let screen = bloom.bounds.size
             Canvas { graphics, size in
                 guard level > 0.001 else { return }
-                BloomTint.drawWash(&graphics, size: size, screen: screen, level: level)
-                Self.drawSun(&graphics, size: size, amount: IdleBloom.stage(level, from: 0.2, to: 0.9),
+                Self.drawWash(&graphics, size: size, level: level)
+                Self.drawSun(&graphics, size: size, amount: IdleBloom.stage(level, from: 0.15, to: 0.85),
                              time: still ? 0 : time)
                 let growth = IdleBloom.stage(level, from: 0.15, to: 0.95)
-                let stem = Color(uiColor: UIColor.mix(UIColor(rgb: 0x9DB88A), UIColor(rgb: 0x3E5638),
-                                                      CGFloat(IdleBloom.stage(level, from: 0.4, to: 1))))
+                // Light sage stems, lighter than the forest behind them (4.png).
+                let stem = Color(uiColor: UIColor(rgb: 0xA3BE8E)).opacity(0.9)
                 for vine in Vine.library {
                     vine.draw(&graphics, size: size, growth: growth, stem: stem)
                 }
                 if pollen > 0 {
                     Self.drawPollen(&graphics, size: size, amount: pollen, time: time, tilt: tilt)
                 }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// Sunlight from the top right corner (4.png): a soft glow, a few long rays fanning down across the
-    /// page that sway and breathe very slowly, and a warm haze rising from behind the player.
-    private static func drawSun(_ graphics: inout GraphicsContext, size: CGSize, amount: Double, time: TimeInterval) {
-        guard amount > 0.001 else { return }
-        let sun = CGPoint(x: size.width * 0.96, y: size.height * 0.02)
-        let warm = Color(uiColor: UIColor(rgb: 0xFFF1B8))
-        var light = graphics
-        light.blendMode = .plusLighter
-        light.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
-            Gradient(colors: [warm.opacity(0.55 * amount), warm.opacity(0.18 * amount), .clear]),
-            center: sun, startRadius: 0, endRadius: size.width * 0.75))
-        light.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
-            Gradient(colors: [Color(uiColor: Palette.buttercup).opacity(0.22 * amount), .clear]),
-            center: CGPoint(x: size.width * 0.55, y: size.height * 0.8), startRadius: 0, endRadius: size.width * 0.6))
-        let length = size.height * 1.25
-        for index in 0..<7 {
-            let seed = UInt64(index) &* 613 &+ 7
-            let angle = 2.05 + 0.95 * (Double(index) / 6 - 0.5) + 0.05 * sin(time * 0.06 + Double(index) * 1.9)
-            let spread = 0.025 + 0.04 * Double(Seeded.unit(seed))
-            let breath = 0.6 + 0.4 * sin(time * (0.11 + 0.05 * Double(Seeded.unit(seed &+ 1))) + Double(index) * 2.3)
-            var ray = Path()
-            ray.move(to: sun)
-            ray.addLine(to: CGPoint(x: sun.x + CGFloat(cos(angle - spread)) * length, y: sun.y + CGFloat(sin(angle - spread)) * length))
-            ray.addLine(to: CGPoint(x: sun.x + CGFloat(cos(angle + spread)) * length, y: sun.y + CGFloat(sin(angle + spread)) * length))
-            ray.closeSubpath()
-            light.fill(ray, with: .radialGradient(
-                Gradient(colors: [warm.opacity(0.2 * amount * breath), .clear]),
-                center: sun, startRadius: 0, endRadius: length * (0.55 + 0.35 * Seeded.unit(seed &+ 2))))
-        }
-    }
-
-    /// Glowing motes rising with a lazy sway, in three depths: nearer ones are bigger, brighter and
-    /// quicker, and shift further when the phone tilts (parallax). Now and then one flares into a soft
-    /// golden glow. Each fades in low and out high, so none pops in. Positions follow from the time.
-    private static func drawPollen(_ graphics: inout GraphicsContext, size: CGSize, amount: Double,
-                                   time: TimeInterval, tilt: CGVector) {
-        let span = size.height + 60
-        let colours = [Palette.buttercup, Palette.paper, UIColor(rgb: 0xF2A65A)]
-        for index in 0..<30 {
-            let seed = UInt64(index) &* 977 &+ 31
-            let depth = 0.3 + 0.7 * Double(Seeded.unit(seed))
-            let speed = 4 + 10 * depth
-            let travelled = Double(Seeded.unit(seed &+ 2)) * span + time * speed
-            let cycle = travelled.truncatingRemainder(dividingBy: span) / span
-            let sway = sin(time * (0.2 + 0.25 * Double(Seeded.unit(seed &+ 3))) + Double(index) * 1.7)
-            let x = Seeded.unit(seed &+ 1) * size.width + CGFloat(sway * 22 * depth) + tilt.dx * CGFloat(40 * depth)
-            let y = size.height + 30 - CGFloat(cycle) * span + tilt.dy * CGFloat(40 * depth)
-            let radius = CGFloat(0.9 + 2.8 * depth)
-            let life = sin(Double.pi * cycle)
-            let twinkle = 0.75 + 0.25 * sin(time * (1 + depth) + Double(index) * 2.1)
-            // A rare, slow flare: sharp peaks of a slow wave, a few seconds each.
-            let flare = pow(max(0, sin(time * (0.05 + 0.04 * Double(Seeded.unit(seed &+ 4))) + Double(index) * 2.9)), 12)
-            let alpha = amount * life * twinkle * (0.3 + 0.55 * depth)
-            let colour = Color(uiColor: colours[index % colours.count])
-            let halo = radius * CGFloat(3.4 + 5 * flare)
-            graphics.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
-                          with: .radialGradient(Gradient(colors: [colour.opacity(alpha * (0.45 + 0.4 * flare)), .clear]),
-                                                center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
-            graphics.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
-                          with: .color(colour.opacity(alpha)))
-        }
-    }
-}
-
-/// The Library's golden wash alone, for the strip under the status bar, so it matches the backdrop.
-struct BloomTint: View {
-    @Environment(IdleBloom.self) private var bloom
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.25, paused: !bloom.showing)) { context in
-            let level = bloom.level(at: context.date)
-            let screen = bloom.bounds.size
-            Canvas { graphics, size in
-                Self.drawWash(&graphics, size: size, screen: screen, level: level)
             }
         }
         .allowsHitTesting(false)
@@ -636,15 +558,87 @@ struct BloomTint: View {
         return UIColor.mix(stops[index], stops[index + 1], CGFloat(position - Double(index)))
     }
 
-    /// Forest green warming towards butter yellow, the sunlit top right corner leading and the bottom
-    /// left following. Laid out on the whole screen (`screen`, both canvases start at its top left), so
-    /// the status bar strip and the backdrop line up. At level 0 it's exactly the page's forest.
-    static func drawWash(_ graphics: inout GraphicsContext, size: CGSize, screen: CGSize, level: Double) {
-        guard level > 0.001 else { return }
-        let full = screen.width > 0 ? screen : size
-        graphics.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-            Gradient(colors: [sunlight(at: level), sunlight(at: level * 0.88), sunlight(at: level * 0.72)].map { Color(uiColor: $0) }),
-            startPoint: CGPoint(x: full.width, y: 0), endPoint: CGPoint(x: 0, y: full.height)))
+    /// The page stays a deep forest (4.png): its middle warms a little way towards moss and the edges
+    /// sink darker, so the cream text keeps reading. The gold lives in the light (`drawSun`). At level 0
+    /// it's exactly the page's forest.
+    private static func drawWash(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
+        let everything = Path(CGRect(origin: .zero, size: size))
+        let middle = Color(uiColor: sunlight(at: 0.2 * level))
+        let forest = Color(uiColor: sunlight(at: 0))
+        graphics.fill(everything, with: .radialGradient(
+            Gradient(colors: [middle, forest]),
+            center: CGPoint(x: size.width * 0.6, y: size.height * 0.42), startRadius: 0, endRadius: size.height * 0.6))
+        graphics.fill(everything, with: .radialGradient(
+            Gradient(stops: [.init(color: .clear, location: 0.55),
+                             .init(color: Color.black.opacity(0.3 * level), location: 1)]),
+            center: CGPoint(x: size.width / 2, y: size.height * 0.45), startRadius: 0, endRadius: size.height * 0.62))
+    }
+
+    /// Golden light (4.png): a bright, soft glow in the top right corner with a hazy beam or two falling
+    /// from it, and warm light pooling just above the player. Blurred, so there are no hard edges.
+    private static func drawSun(_ graphics: inout GraphicsContext, size: CGSize, amount: Double, time: TimeInterval) {
+        guard amount > 0.001 else { return }
+        let everything = Path(CGRect(origin: .zero, size: size))
+        let sun = CGPoint(x: size.width * 0.97, y: size.height * 0.03)
+        let warm = Color(uiColor: UIColor(rgb: 0xFFE89A))
+        var light = graphics
+        light.blendMode = .plusLighter
+        light.fill(everything, with: .radialGradient(
+            Gradient(colors: [warm.opacity(0.5 * amount), warm.opacity(0.14 * amount), .clear]),
+            center: sun, startRadius: 0, endRadius: size.width * 0.62))
+        light.fill(everything, with: .radialGradient(
+            Gradient(colors: [Color(uiColor: Palette.buttercup).opacity(0.38 * amount), .clear]),
+            center: CGPoint(x: size.width * 0.74, y: size.height * 0.66), startRadius: 0, endRadius: size.width * 0.38))
+        light.drawLayer { beams in
+            beams.addFilter(.blur(radius: 22))
+            let length = size.height * 0.75
+            for index in 0..<4 {
+                let seed = UInt64(index) &* 613 &+ 7
+                let angle = 2.0 + 0.45 * (Double(index) / 3 - 0.5) + 0.04 * sin(time * 0.06 + Double(index) * 1.9)
+                let spread = 0.03 + 0.035 * Double(Seeded.unit(seed))
+                let breath = 0.6 + 0.4 * sin(time * (0.1 + 0.05 * Double(Seeded.unit(seed &+ 1))) + Double(index) * 2.3)
+                var ray = Path()
+                ray.move(to: sun)
+                ray.addLine(to: CGPoint(x: sun.x + CGFloat(cos(angle - spread)) * length, y: sun.y + CGFloat(sin(angle - spread)) * length))
+                ray.addLine(to: CGPoint(x: sun.x + CGFloat(cos(angle + spread)) * length, y: sun.y + CGFloat(sin(angle + spread)) * length))
+                ray.closeSubpath()
+                beams.fill(ray, with: .radialGradient(
+                    Gradient(colors: [warm.opacity(0.12 * amount * breath), .clear]),
+                    center: sun, startRadius: 0, endRadius: length))
+            }
+        }
+    }
+
+    /// Glowing motes rising with a lazy sway, in three depths: nearer ones are bigger, brighter and
+    /// quicker, and shift further when the phone tilts (parallax). Now and then one flares into a soft
+    /// golden glow. Each fades in low and out high, so none pops in. Positions follow from the time.
+    private static func drawPollen(_ graphics: inout GraphicsContext, size: CGSize, amount: Double,
+                                   time: TimeInterval, tilt: CGVector) {
+        let span = size.height + 60
+        let colours = [Palette.buttercup, UIColor(rgb: 0xFFE08A), UIColor(rgb: 0xF7D774)]
+        for index in 0..<44 {
+            let seed = UInt64(index) &* 977 &+ 31
+            let depth = 0.3 + 0.7 * Double(Seeded.unit(seed))
+            let speed = 4 + 10 * depth
+            let travelled = Double(Seeded.unit(seed &+ 2)) * span + time * speed
+            let cycle = travelled.truncatingRemainder(dividingBy: span) / span
+            let sway = sin(time * (0.2 + 0.25 * Double(Seeded.unit(seed &+ 3))) + Double(index) * 1.7)
+            let x = Seeded.unit(seed &+ 1) * size.width + CGFloat(sway * 22 * depth) + tilt.dx * CGFloat(40 * depth)
+            let y = size.height + 30 - CGFloat(cycle) * span + tilt.dy * CGFloat(40 * depth)
+            let radius = CGFloat(0.7 + 1.6 * depth)
+            let life = sin(Double.pi * cycle)
+            let twinkle = 0.75 + 0.25 * sin(time * (1 + depth) + Double(index) * 2.1)
+            // A rare, slow flare: sharp peaks of a slow wave, a few seconds each.
+            let flare = pow(max(0, sin(time * (0.05 + 0.04 * Double(Seeded.unit(seed &+ 4))) + Double(index) * 2.9)), 12)
+            let alpha = amount * life * twinkle * (0.45 + 0.5 * depth)
+            let colour = Color(uiColor: colours[index % colours.count])
+            let halo = radius * CGFloat(4.5 + 6 * flare)
+            graphics.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
+                          with: .radialGradient(Gradient(colors: [colour.opacity(alpha * (0.45 + 0.4 * flare)), .clear]),
+                                                center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
+            graphics.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
+                          with: .color(colour.opacity(alpha)))
+        }
     }
 }
 
@@ -684,7 +678,7 @@ private struct DreamWarp: ViewModifier {
             let still = reduceMotion || bloom.lowPower
             // Always the same structure, so the content keeps its identity and state; paused, it never redraws.
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !bloom.showing || still)) { context in
-                let amount = still ? 0 : 3 * IdleBloom.stage(bloom.level(at: context.date), from: 0.3, to: 1)
+                let amount = still ? 0 : 2 * IdleBloom.stage(bloom.level(at: context.date), from: 0.3, to: 1)
                 // Seconds into this bloom, small enough to stay precise as a Float.
                 let time = Float(context.date.timeIntervalSince(bloom.start ?? context.date))
                 content.distortionEffect(ShaderLibrary.dreamWave(.float(time), .float(amount)),
@@ -706,13 +700,15 @@ struct BloomForeground: View {
             let amount = IdleBloom.stage(bloom.level(at: context.date), from: 0.55, to: 1)
             Canvas { graphics, size in
                 guard amount > 0.001 else { return }
-                graphics.addFilter(.blur(radius: 2.5))
+                // Soft and a little lighter than the sprites, like leaves lit from behind (4.png).
+                graphics.addFilter(.brightness(0.12))
+                graphics.addFilter(.blur(radius: 3))
                 let reach = CGFloat(amount)
                 let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
-                    ("leaf-round", CGPoint(x: -14, y: size.height + 6), 66, -0.9),
-                    ("leaf-sage", CGPoint(x: -20, y: size.height - 40), 58, -0.35),
-                    ("leaf-sage", CGPoint(x: size.width + 16, y: size.height + 4), 70, -2.3),
-                    ("leaf-round", CGPoint(x: size.width + 18, y: size.height - 46), 52, -2.75),
+                    ("leaf-round", CGPoint(x: -16, y: size.height + 8), 82, -0.9),
+                    ("leaf-sage", CGPoint(x: -22, y: size.height - 46), 70, -0.35),
+                    ("leaf-sage", CGPoint(x: size.width + 18, y: size.height + 6), 86, -2.3),
+                    ("leaf-round", CGPoint(x: size.width + 20, y: size.height - 52), 64, -2.75),
                 ]
                 for (name, root, width, angle) in corners {
                     Botany.draw(name, in: &graphics, at: root, width: width * reach, angle: angle,

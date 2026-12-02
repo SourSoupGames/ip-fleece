@@ -99,42 +99,42 @@ struct Vine {
         return (point, atan2(point.y - behind.y, point.x - behind.x))
     }
 
-    /// The Library's overgrowth (new-mockups/4.png), in whole-screen coordinates (status bar to home
-    /// indicator): vines climb both margins, hang from the top, run along under the header, and rise
-    /// behind the player. Later ones (bigger `delay`) are the branches that fill in as the bloom matures.
+    /// The Library's overgrowth, placed as in new-mockups/4.png, in whole-screen coordinates (status bar
+    /// to home indicator). Each vine grows from a believable root: both margin vines climb from behind
+    /// the player, one drops from the top edge and runs along under the header past the gnome, and
+    /// sprigs branch off the margins into the gaps between rows. Nothing reaches below the player.
+    /// Later ones (bigger `delay`) are the branches that fill in as the bloom matures.
     static let library: [Vine] = {
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         return [
-            // The left margin, climbing from behind the player to the top.
-            Vine(points: [p(0.02, 0.86), p(0.05, 0.78), p(0.025, 0.7), p(0.06, 0.61), p(0.03, 0.52),
-                          p(0.065, 0.43), p(0.035, 0.34), p(0.06, 0.25), p(0.03, 0.16), p(0.06, 0.08), p(0.04, 0.02)],
-                 leaves: [0.06, 0.13, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.77, 0.86, 0.94],
-                 blossoms: [0.33, 0.72], width: 2.4),
-            // The right margin, hanging from the top corner down to the player.
-            Vine(points: [p(0.99, -0.01), p(0.955, 0.08), p(0.975, 0.17), p(0.945, 0.27), p(0.97, 0.37),
-                          p(0.94, 0.47), p(0.965, 0.57), p(0.94, 0.67), p(0.96, 0.76), p(0.945, 0.84)],
-                 delay: 0.04, leaves: [0.07, 0.15, 0.24, 0.33, 0.42, 0.5, 0.59, 0.68, 0.77, 0.86, 0.95],
-                 blossoms: [0.28, 0.62], bud: "flower-red", width: 2.4),
-            // Under the header, from the right edge towards the gnome.
-            Vine(points: [p(1.02, 0.15), p(0.9, 0.175), p(0.78, 0.165), p(0.66, 0.18), p(0.56, 0.172)],
-                 delay: 0.18, leaves: [0.15, 0.35, 0.55, 0.78], bud: "flower-red", width: 1.8, leafSize: 13),
-            // Hanging from the top, beside the title.
-            Vine(points: [p(0.4, -0.01), p(0.42, 0.04), p(0.39, 0.08), p(0.43, 0.115), p(0.41, 0.13)],
-                 delay: 0.25, leaves: [0.25, 0.5, 0.75], width: 1.6, leafSize: 12),
-            // Rising behind the player at both ends.
-            Vine(points: [p(0.06, 1.0), p(0.12, 0.93), p(0.1, 0.87), p(0.16, 0.83), p(0.22, 0.84)],
-                 delay: 0.2, leaves: [0.2, 0.45, 0.7, 0.9], blossoms: [0.6], width: 2, leafSize: 14),
-            Vine(points: [p(0.95, 1.0), p(0.88, 0.94), p(0.9, 0.88), p(0.84, 0.85), p(0.79, 0.86)],
-                 delay: 0.3, leaves: [0.2, 0.45, 0.7, 0.9], bud: "flower-white", width: 2, leafSize: 14),
-            // Curls off the margins, reaching into the gaps between rows.
-            Vine(points: [p(0.05, 0.43), p(0.11, 0.41), p(0.16, 0.43), p(0.15, 0.46)],
-                 delay: 0.5, leaves: [0.35, 0.7], bud: "flower-white", width: 1.3, leafSize: 11),
-            Vine(points: [p(0.95, 0.27), p(0.89, 0.25), p(0.85, 0.27), p(0.86, 0.3)],
-                 delay: 0.55, leaves: [0.4, 0.75], bud: "flower-yellow", width: 1.3, leafSize: 11),
-            Vine(points: [p(0.045, 0.66), p(0.1, 0.64), p(0.13, 0.67), p(0.11, 0.69)],
-                 delay: 0.65, leaves: [0.5], bud: "flower-red", width: 1.2, leafSize: 10),
-            Vine(points: [p(0.955, 0.57), p(0.9, 0.55), p(0.87, 0.58), p(0.89, 0.6)],
-                 delay: 0.7, leaves: [0.5], bud: "flower-white", width: 1.2, leafSize: 10),
+            // Left margin: from behind the player up past the title, in long lazy S-curves.
+            Vine(points: [p(0.03, 0.7), p(0.065, 0.63), p(0.035, 0.56), p(0.06, 0.49), p(0.03, 0.42),
+                          p(0.065, 0.35), p(0.03, 0.28), p(0.055, 0.2), p(0.025, 0.13), p(0.05, 0.07), p(0.085, 0.045)],
+                 leaves: [0.05, 0.12, 0.19, 0.26, 0.33, 0.4, 0.47, 0.55, 0.63, 0.71, 0.8, 0.9],
+                 blossoms: [0.3, 0.52], bud: "flower-white", width: 2.2, leafSize: 17),
+            // Right margin: from behind the player up to the corner.
+            Vine(points: [p(0.95, 0.7), p(0.975, 0.63), p(0.94, 0.56), p(0.97, 0.49), p(0.935, 0.42),
+                          p(0.965, 0.35), p(0.935, 0.28), p(0.97, 0.21), p(0.95, 0.15)],
+                 delay: 0.04, leaves: [0.06, 0.14, 0.22, 0.3, 0.38, 0.47, 0.56, 0.65, 0.75, 0.86],
+                 blossoms: [0.6], bud: "flower-red", width: 2.2, leafSize: 17),
+            // From the top edge near the icons, down to the header line and along it past the gnome.
+            Vine(points: [p(0.69, -0.01), p(0.725, 0.04), p(0.68, 0.1), p(0.71, 0.15), p(0.78, 0.175),
+                          p(0.86, 0.168), p(0.93, 0.18)],
+                 delay: 0.1, leaves: [0.12, 0.25, 0.38, 0.52, 0.66, 0.82, 0.94], blossoms: [0.74],
+                 width: 1.9, leafSize: 15),
+            Vine(points: [p(0.72, 0.172), p(0.65, 0.18), p(0.58, 0.176), p(0.53, 0.18)],
+                 delay: 0.3, leaves: [0.3, 0.65], width: 1.5, leafSize: 12),
+            // Sprigs off the margins, along the gaps between rows.
+            Vine(points: [p(0.05, 0.355), p(0.15, 0.35), p(0.26, 0.356), p(0.37, 0.346)],
+                 delay: 0.35, leaves: [0.2, 0.5, 0.85], blossoms: [0.65], width: 1.4, leafSize: 13),
+            Vine(points: [p(0.94, 0.255), p(0.82, 0.258), p(0.7, 0.268), p(0.58, 0.276)],
+                 delay: 0.4, leaves: [0.2, 0.45, 0.8], bud: "flower-white", width: 1.4, leafSize: 13),
+            Vine(points: [p(0.945, 0.475), p(0.84, 0.478), p(0.72, 0.486), p(0.62, 0.484)],
+                 delay: 0.5, leaves: [0.25, 0.55, 0.85], bud: "flower-white", width: 1.3, leafSize: 12),
+            Vine(points: [p(0.94, 0.55), p(0.86, 0.546), p(0.78, 0.55)],
+                 delay: 0.6, leaves: [0.35, 0.7], bud: "flower-yellow", width: 1.2, leafSize: 12),
+            Vine(points: [p(0.05, 0.64), p(0.14, 0.645), p(0.24, 0.638), p(0.34, 0.645)],
+                 delay: 0.55, leaves: [0.25, 0.5, 0.75, 0.95], width: 1.4, leafSize: 13),
         ]
     }()
 }
@@ -174,8 +174,8 @@ struct VineDivider: View {
                 var path = Path()
                 path.addSmoothCurve(through: line)
                 graphics.stroke(path, with: .color(Color.fleeceDivider), lineWidth: 1)
-                // About two rows in three grow a sprig, each at its own point in the bloom.
-                guard growth > 0, Seeded.unit(seed &+ 1) < 0.66 else { return }
+                // Most rows grow a sprig, each at its own point in the bloom.
+                guard growth > 0, Seeded.unit(seed &+ 1) < 0.85 else { return }
                 let start = 0.3 + 0.35 * Double(Seeded.unit(seed &+ 2))
                 let local = IdleBloom.stage(growth, from: start, to: start + 0.3)
                 guard local > 0 else { return }

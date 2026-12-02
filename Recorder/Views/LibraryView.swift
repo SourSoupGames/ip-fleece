@@ -70,11 +70,16 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            // Rows fade out just above the player and tab bar instead of showing through the gaps
-            // between the lobes; the margin lets the last row clear the fade.
+            // The mask covers the safe area only: rows fade out under the clock (the navigation bar is
+            // hidden) and just above the player and tab bar instead of showing through the gaps
+            // between the lobes. The bloom's light and vines behind stay whole. The margin lets the
+            // last row clear the fade.
             .contentMargins(.bottom, 10, for: .scrollContent)
+            .contentMargins(.top, 8, for: .scrollContent)
             .mask {
                 VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 8)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 22)
@@ -122,15 +127,7 @@ struct LibraryView: View {
                             .padding(.top, -14)
                     }
                     tabBar
-                        .dreamFloat(40)
                 }
-            }
-            // With the navigation bar hidden, rows would scroll under the clock: cover the status bar.
-            .overlay(alignment: .top) {
-                Color.fleeceBackground
-                    .overlay { BloomTint() }
-                    .ignoresSafeArea(edges: .top)
-                    .frame(height: 0)
             }
             .overlay {
                 BloomForeground()
@@ -521,9 +518,13 @@ struct LibraryView: View {
                 .offset(y: 7 + 7)
                 .accessibilityHidden(true)
         }
+        // The playing row's soft highlight fades away as the bloom matures (4.png marks it by its orange
+        // blob, pause glyph and bold title alone).
         .listRowBackground(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(isCurrent ? Color.fleeceRowHighlight : Color.clear)
+                .opacity(1 - IdleBloom.stage(bloom.grown, from: 0.05, to: 0.35))
+                .animation(.easeInOut(duration: 1), value: bloom.grown)
                 .padding(.horizontal, 26)
                 .padding(.vertical, 2)
         )

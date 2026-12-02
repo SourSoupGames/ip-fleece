@@ -25,7 +25,7 @@ struct RecordingRow: View {
     /// divider line under the row. Approximate at large text sizes, which is fine for a decoration.
     static let titleInset: CGFloat = 50
 
-    /// Idle Bloom ids for this row's blob, title and duration, stable per file.
+    /// Idle Bloom id for this row, stable per file.
     private var floatID: UInt64 {
         Seeded.seed(recording.filename) &* 4
     }
@@ -38,7 +38,6 @@ struct RecordingRow: View {
                     blobTaps += 1
                     onPlayPause()
                 }
-                .dreamFloat(floatID &+ 1)
             // At accessibility text sizes the duration goes under the title instead of squeezing it.
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -63,7 +62,6 @@ struct RecordingRow: View {
                             .foregroundStyle(Color.fleeceWarning)
                     }
                 }
-                .dreamFloat(floatID &+ 2)
                 if !typeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
                 }
@@ -78,10 +76,11 @@ struct RecordingRow: View {
                     }
                 }
                 .accessibilityHidden(true)
-                .dreamFloat(floatID &+ 3)
             }
         }
         .dreamWarp()
+        // The whole row drifts and tilts as one, so its parts never come apart (4.png).
+        .dreamFloat(floatID &+ 1)
         .padding(.vertical, 1)
         .contentShape(Rectangle())
         .onTapGesture(perform: onPlayPause)

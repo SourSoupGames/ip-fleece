@@ -112,3 +112,13 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] **Recorder garden:** during a long take the gnome's patch fills with the sheet's grass, moss, flowers, berries and mushrooms. Grass sways late in the take.
 - [ ] **Recorder vignette:** a soft green edge, vines with leaves and flowers creeping up both sides, along the top right and down the top left corner, along the bottom under the tab bar, little mushrooms in the bottom corners, and a warm glow behind the gnome. Nothing covers the timer, buttons or title. Saving shrinks it all away.
 - [ ] Reduce Motion / Low Power Mode: no waver, rays stay still, no pollen or floating. Scrolling and recording stay smooth.
+
+## Idle Bloom to match 4.png (v0.21)
+- [ ] Rows stay in place: each row bobs a few points and tilts 1–3° as a whole (mostly anticlockwise). Nothing overlaps another row; header pieces never pile up.
+- [ ] The player's contents and the tab bar never move.
+- [ ] The page stays deep forest green with darker edges; cream text stays readable. Gold is a soft glow in the top right with a hazy beam or two, and a warm glow just above the player's top right. No hard-edged rays.
+- [ ] No band or seam under the clock; light and vines run up behind it, and rows fade out before reaching it.
+- [ ] Vines: light sage stems in S-curves up both margins from behind the player, one dropping from the top by the icons and running along under the header past the gnome, sprigs into the row gaps; none below the player. Most row lines sprout sprigs.
+- [ ] Pollen: many small gold dots with soft glows, an occasional bigger flare.
+- [ ] The playing row's highlight fades out as the bloom grows; its orange blob still marks it.
+- [ ] Player panel a little paler; bottom-corner leaves larger and lighter.
