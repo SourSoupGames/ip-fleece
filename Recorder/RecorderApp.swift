@@ -62,8 +62,8 @@ enum AppTab: Hashable {
 /// touches the engines; the hidden one gets `isTabVisible == false` and stops its timers.
 ///
 /// Each screen has one fixed look, as in the mockups: Record is Daylight, Library is Nightfall. The
-/// window follows the visible tab, so the status bar and menus match it. Switching is instant: no
-/// fades or slides. Each screen
+/// window follows the visible tab, so the status bar and menus match it. Switching slides the screens
+/// sideways on a quick spring, never a fade (Reduce Motion: instant). Each screen
 /// draws the tab bar in its own bottom inset: a NavigationStack doesn't pass an outer inset on to its
 /// content, which left the Library's player under the bar.
 ///
@@ -74,14 +74,18 @@ private struct RootView: View {
     @Environment(RecordingStore.self) private var store
     @Environment(StorageSettings.self) private var storage
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: AppTab = .record
 
     var body: some View {
-        ZStack {
-            screen(.record) { RecordView(tabBar: FleeceTabBar(selection: $tab)) }
-                .environment(\.colorScheme, .light)
-            screen(.library) { LibraryView(tabBar: FleeceTabBar(selection: $tab)) }
-                .environment(\.colorScheme, .dark)
+        GeometryReader { geometry in
+            let width = geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
+            ZStack {
+                screen(.record, offscreen: -width) { RecordView(tabBar: FleeceTabBar(selection: $tab)) }
+                    .environment(\.colorScheme, .light)
+                screen(.library, offscreen: width) { LibraryView(tabBar: FleeceTabBar(selection: $tab)) }
+                    .environment(\.colorScheme, .dark)
+            }
         }
         .background(Color.fleeceBackground.ignoresSafeArea())
         .preferredColorScheme(tab == .record ? .light : .dark)
@@ -121,11 +125,16 @@ private struct RootView: View {
         store.setLocation(externalFolder: storage.activeFolder, tracksTransfers: storage.hasExternalPreference)
     }
 
-    private func screen<Content: View>(_ which: AppTab, @ViewBuilder content: () -> Content) -> some View {
+    /// `offscreen` is where the screen waits while hidden: Record off to the left, Library to the right.
+    private func screen<Content: View>(_ which: AppTab, offscreen: CGFloat,
+                                       @ViewBuilder content: () -> Content) -> some View {
         let isVisible = tab == which
         return content()
             .environment(\.isTabVisible, isVisible)
-            .opacity(isVisible ? 1 : 0)
+            // Only the slide animates; nothing inside the screens picks up this animation.
+            .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) { content in
+                content.offset(x: isVisible ? 0 : offscreen)
+            }
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)
     }

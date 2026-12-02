@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The persistent player (SPEC §1, DESIGN §6): a fleece panel whose top edge swells into the
-/// waveform, with the title, the continuous/shuffle/repeat toggles, a seek control and the transport.
+/// waveform, with a full-width title, a seek control, and the transport flanked by the
+/// continuous/shuffle/repeat toggles (compact, DESIGN §6).
 struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
     @Environment(\.scenePhase) private var scenePhase
@@ -12,10 +13,10 @@ struct PlayerBar: View {
     /// The latest output levels, read about 20 times a second while playing on screen.
     @State private var levels: (left: Double, right: Double) = (0, 0)
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
-    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 62
+    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 56
 
     /// Room above the panel content for the lobes.
-    static let lobeHeight: CGFloat = 52
+    static let lobeHeight: CGFloat = 44
     private let palette = PanelPalette.player
 
     private var isOnScreen: Bool {
@@ -28,8 +29,12 @@ struct PlayerBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
+        VStack(alignment: .leading, spacing: 4) {
+            Text(player.current?.title ?? "")
+                .font(.fleeceLabel(.title3, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
             // Redrawn every display frame while playing, so progress moves fluidly. Only this subview
             // redraws; advancing and stopping never depend on it.
             TimelineView(.animation(paused: !player.isPlaying || dragPosition != nil || !isOnScreen)) { _ in
@@ -39,8 +44,8 @@ struct PlayerBar: View {
         }
         .foregroundStyle(palette.text)
         .padding(.horizontal, 20)
-        .padding(.top, Self.lobeHeight + 6)
-        .padding(.bottom, 14)
+        .padding(.top, Self.lobeHeight + 2)
+        .padding(.bottom, 10)
         .background(
             LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
         )
@@ -66,53 +71,27 @@ struct PlayerBar: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Modes
 
-    @ViewBuilder
-    private var header: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 8) {
-                titleBlock
-                modeToggles
-            }
-        } else {
-            HStack(alignment: .center, spacing: 8) {
-                titleBlock
-                Spacer(minLength: 4)
-                modeToggles
-            }
+    private var continuousButton: some View {
+        let isOn = player.modes.continuous
+        return modeButton("Continuous", systemImage: "infinity", isOn: isOn, value: isOn ? "On" : "Off", seed: 21) {
+            player.setContinuous(!isOn)
         }
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("NOW PLAYING")
-                .font(.fleeceLabel(.caption2, weight: .semibold))
-                .tracking(0.8)
-                .foregroundStyle(palette.text)
-                .accessibilityHidden(true)
-            Text(player.current?.title ?? "")
-                .font(.fleeceLabel(.title3, weight: .semibold))
-                .lineLimit(1)
-                .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
+    private var shuffleButton: some View {
+        let isOn = player.modes.shuffle
+        return modeButton("Shuffle", systemImage: "shuffle", isOn: isOn, value: isOn ? "On" : "Off", seed: 22) {
+            player.setShuffle(!isOn)
         }
     }
 
-    private var modeToggles: some View {
-        let modes = player.modes
-        return HStack(spacing: 2) {
-            modeButton("Continuous", systemImage: "infinity", isOn: modes.continuous,
-                       value: modes.continuous ? "On" : "Off", seed: 21) {
-                player.setContinuous(!modes.continuous)
-            }
-            modeButton("Shuffle", systemImage: "shuffle", isOn: modes.shuffle,
-                       value: modes.shuffle ? "On" : "Off", seed: 22) {
-                player.setShuffle(!modes.shuffle)
-            }
-            modeButton("Repeat", systemImage: modes.repeatMode == .one ? "repeat.1" : "repeat",
-                       isOn: modes.repeatMode != .off, value: repeatValue(modes.repeatMode), seed: 23) {
-                player.setRepeat(nextRepeat(after: modes.repeatMode))
-            }
+    private var repeatButton: some View {
+        let mode = player.modes.repeatMode
+        return modeButton("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat", isOn: mode != .off,
+                          value: repeatValue(mode), seed: 23) {
+            player.setRepeat(nextRepeat(after: mode))
         }
     }
 
@@ -160,8 +139,36 @@ struct PlayerBar: View {
 
     // MARK: - Transport
 
+    /// Previous, play/pause and next in the middle, the mode toggles at either end. At accessibility text
+    /// sizes the toggles get their own row.
+    @ViewBuilder
     private var transport: some View {
-        HStack(spacing: 40) {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 6) {
+                skipAndPlay
+                HStack(spacing: 8) {
+                    continuousButton
+                    shuffleButton
+                    repeatButton
+                }
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    continuousButton
+                    shuffleButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                skipAndPlay
+                repeatButton
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    private var skipAndPlay: some View {
+        HStack(spacing: 10) {
             Button {
                 player.previous()
             } label: {
@@ -177,6 +184,9 @@ struct PlayerBar: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title.weight(.bold))
                     .foregroundStyle(palette.controlGlyph)
+                    // The glyph swaps instantly: no symbol crossfade.
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
                     .frame(width: playSize, height: playSize)
                     .background(BlobShape(seed: 31).fill(palette.controlFill))
                     .contentShape(Rectangle())
@@ -192,7 +202,6 @@ struct PlayerBar: View {
             }
             .accessibilityLabel("Next")
         }
-        .frame(maxWidth: .infinity)
         .buttonStyle(FleecePressStyle())
     }
 

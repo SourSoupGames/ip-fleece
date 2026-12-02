@@ -146,9 +146,8 @@ final class LetterScene: SKScene {
     private func uiFont(for style: Paragraph.Style) -> UIFont {
         switch style {
         case .title:
-            let base = UIFont.systemFont(ofSize: 30, weight: .regular)
-            let serif = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
-            return UIFont(descriptor: serif.withSymbolicTraits(.traitItalic) ?? serif, size: 30)
+            let base = UIFont.systemFont(ofSize: 30, weight: .bold)
+            return UIFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 30)
         case .body:
             let base = UIFont.systemFont(ofSize: 22, weight: .medium)
             return UIFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 22)

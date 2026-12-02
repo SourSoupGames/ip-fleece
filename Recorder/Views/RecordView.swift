@@ -14,6 +14,8 @@ struct RecordView: View {
     @AppStorage("showAudioDebug") private var showDebug = false
     @State private var showInfo = false
     @State private var phrase = FleecePhrases.idle.randomElement() ?? "Ready when you are."
+    /// A new random gnome for each recording and each time the page is shown.
+    @State private var gnome = GnomeArt.random(excluding: nil)
     @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 78
 
     /// Room above the panel controls for the lobes.
@@ -62,7 +64,7 @@ struct RecordView: View {
             .padding(.top, 8)
             // Calm space; the gnome shrinks first when text or messages need the room, and never
             // overlaps the timer or the controls.
-            GnomeArt(isRecording: engine.state == .recording && metersShouldRun)
+            GnomeArt(number: gnome)
                 .frame(maxWidth: .infinity, maxHeight: 300)
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
@@ -104,8 +106,15 @@ struct RecordView: View {
         .onChange(of: engine.state == .recording) { _, isRecording in
             rollPhrase(recording: isRecording)
         }
+        .onChange(of: engine.state) { old, new in
+            if new == .recording, !old.isTakeActive {
+                gnome = GnomeArt.random(excluding: gnome)
+            }
+        }
         .onChange(of: isTabVisible) { _, isVisible in
-            if isVisible, engine.state.canStart {
+            guard isVisible else { return }
+            gnome = GnomeArt.random(excluding: gnome)
+            if engine.state.canStart {
                 rollPhrase(recording: false)
             }
         }
@@ -122,11 +131,7 @@ struct RecordView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            Text("fleece.")
-                .font(.fleeceTitle())
-                .foregroundStyle(Color.fleeceInk)
-                .accessibilityLabel("Fleece")
-                .accessibilityAddTraits(.isHeader)
+            HandTitle(asset: "title-fleece", label: "Fleece", height: 56)
             Spacer()
             Button {
                 showInfo = true
@@ -217,13 +222,15 @@ struct RecordView: View {
 
     private var panel: some View {
         VStack(spacing: 20) {
-            Text(panelCaption)
+            // An empty caption keeps its line, so the controls don't jump.
+            Text(panelCaption ?? " ")
                 .font(.fleeceLabel(.subheadline, weight: .bold))
                 .textCase(.uppercase)
                 .tracking(1)
                 .foregroundStyle(PanelPalette.recorder.text)
                 .multilineTextAlignment(.center)
                 .transaction { $0.animation = nil }
+                .accessibilityHidden(panelCaption == nil)
             controls
         }
         .foregroundStyle(PanelPalette.recorder.text)
@@ -237,12 +244,11 @@ struct RecordView: View {
         .padding(.bottom, 6)
     }
 
-    /// The small line in the panel (mockup 01), truthful about what the recorder is doing.
-    private var panelCaption: String {
+    /// The small line in the panel, only for states the label and timer don't already make obvious.
+    private var panelCaption: String? {
         switch engine.state {
-        case .idle, .error: return "Waiting to listen…"
+        case .idle, .error, .recording: return nil
         case .preparing: return "Warming up…"
-        case .recording: return "Listening to the room"
         case .paused: return "Paused"
         case .interrupted: return "Interrupted: tap Resume"
         case .finalising: return "Tucking it away…"
@@ -416,48 +422,6 @@ private struct RecordButton: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(isRecording ? "Stop and save" : "Record")
-    }
-}
-
-/// The supplied gnome artwork (DESIGN §4), never redrawn. Nothing shows until `gnome.png` is bundled.
-/// Optional `gnome-2.png`, `gnome-3.png` frames give a 5 fps line boil while recording; `gnome-dark.png`
-/// is used in dark mode, otherwise the gnome stands on a pale blob so his black ink stays visible.
-private struct GnomeArt: View {
-    let isRecording: Bool
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let frames = ["gnome", "gnome-2", "gnome-3"].compactMap { UIImage(named: $0) }
-    private static let darkFrame = UIImage(named: "gnome-dark")
-
-    var body: some View {
-        let isDark = colorScheme == .dark
-        let boils = isRecording && !reduceMotion && Self.frames.count > 1 && !(isDark && Self.darkFrame != nil)
-        Group {
-            // The timer only exists while boiling, so an idle screen does no periodic work.
-            if boils {
-                TimelineView(.periodic(from: .now, by: 0.2)) { context in
-                    let index = Int(context.date.timeIntervalSinceReferenceDate / 0.2) % Self.frames.count
-                    artwork(Self.frames[index], isDark: isDark)
-                }
-            } else if let still = isDark ? (Self.darkFrame ?? Self.frames.first) : Self.frames.first {
-                artwork(still, isDark: isDark)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func artwork(_ image: UIImage, isDark: Bool) -> some View {
-        Image(uiImage: image)
-            .resizable()
-            .scaledToFit()
-            .background {
-                if isDark && Self.darkFrame == nil {
-                    BlobShape(seed: 41, wobble: 0.12)
-                        .fill(Color(uiColor: Palette.paper))
-                        .padding(-28)
-                }
-            }
     }
 }
 

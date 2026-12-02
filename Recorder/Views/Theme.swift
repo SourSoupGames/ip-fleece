@@ -82,18 +82,13 @@ struct PanelPalette {
 }
 
 extension Font {
-    /// The wordmark and screen titles: New York italic, until a hand-lettered asset exists.
-    static func fleeceTitle(_ style: Font.TextStyle = .largeTitle) -> Font {
-        .system(style, design: .serif).italic()
-    }
-
     /// Functional labels and buttons.
     static func fleeceLabel(_ style: Font.TextStyle = .body, weight: Font.Weight = .regular) -> Font {
         .system(style, design: .rounded, weight: weight)
     }
 }
 
-/// Squash with a rubbery spring on release. Reduce Motion keeps only a dimming while pressed.
+/// Squash with a quick rubbery spring on release. Reduce Motion keeps only a dimming while pressed.
 struct FleecePressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -101,7 +96,7 @@ struct FleecePressStyle: ButtonStyle {
         // Only the squash animates, so a label that changes on tap (play → pause) swaps instantly
         // instead of crossfading.
         configuration.label
-            .animation(.spring(response: 0.3, dampingFraction: 0.38)) { content in
+            .animation(.spring(response: 0.2, dampingFraction: 0.55)) { content in
                 content.scaleEffect(configuration.isPressed && !reduceMotion ? 0.86 : 1)
             }
             .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)

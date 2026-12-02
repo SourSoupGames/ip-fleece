@@ -135,10 +135,7 @@ struct LibraryView: View {
         let count = store.recordings.count
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 0) {
-                Text("your sounds.")
-                    .font(.fleeceTitle())
-                    .foregroundStyle(Color.fleeceInk)
-                    .accessibilityAddTraits(.isHeader)
+                HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 40)
                 Spacer(minLength: 8)
                 viewMenu
                 moreMenu

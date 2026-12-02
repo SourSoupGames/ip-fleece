@@ -215,7 +215,7 @@ struct FleecePanelFill: View {
             if let fleece = Self.fleece {
                 var nap = context
                 nap.blendMode = .softLight
-                nap.opacity = 0.95
+                nap.opacity = 0.8
                 nap.fill(path, with: .tiledImage(fleece))
             }
         }

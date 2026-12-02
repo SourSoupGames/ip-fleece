@@ -103,10 +103,13 @@ struct RecordingRow: View {
         }
         .frame(width: blobSize, height: blobSize)
         .transaction { $0.animation = nil }
-        .phaseAnimator([CGFloat(1), 0.8, 1.08, 1], trigger: blobTaps) { content, scale in
+        // Keyframes run on a fixed timeline every display frame; the old phase steps waited for each
+        // spring to settle in turn, which looked stuttery.
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: blobTaps) { content, scale in
             content.scaleEffect(reduceMotion ? 1 : scale)
-        } animation: { _ in
-            .spring(response: 0.16, dampingFraction: 0.5)
+        } keyframes: { _ in
+            CubicKeyframe(0.82, duration: 0.06)
+            SpringKeyframe(1, duration: 0.32, spring: Spring(response: 0.22, dampingRatio: 0.5))
         }
         .accessibilityHidden(true)
     }
