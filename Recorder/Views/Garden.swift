@@ -33,13 +33,22 @@ struct GardenView: View, Animatable {
 
     var body: some View {
         let sway = swaying ? IdleBloom.stage(level, from: 0.66, to: 1) : 0
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: sway == 0)) { context in
-            let time = context.date.timeIntervalSinceReferenceDate
+        ZStack {
             Canvas { graphics, size in
                 guard level > 0.001, size.width > 0, size.height > 0 else { return }
-                Garden.draw(&graphics, size: size, level: level, sway: sway, time: time)
+                Garden.draw(&graphics, size: size, level: level)
+            }
+            // Only the foreground leaves animate per frame, not the garden's trimmed stems.
+            TimelineView(.animation(minimumInterval: 1.0 / 24, paused: sway == 0)) { context in
+                Canvas { graphics, size in
+                    Garden.drawForeground(&graphics, size: size, level: level, sway: sway,
+                                          time: context.date.timeIntervalSinceReferenceDate)
+                }
             }
         }
+        // Give the soil and foreground a little space below the gnome's feet so no blur ends
+        // at the view boundary. Negative padding doesn't move the gnome or the controls.
+        .padding(.bottom, -20)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -83,64 +92,156 @@ private enum Garden {
         }
     }
 
-    // Rooted at the outside of the clearing, the two shoots bow inward at different heights.
-    // The central clearing remains free for every gnome pose.
-    private static let vines: [Vine] = [
-        Vine(points: [CGPoint(x: 0.04, y: 0.99), CGPoint(x: 0.07, y: 0.81), CGPoint(x: 0.085, y: 0.65),
-                      CGPoint(x: 0.15, y: 0.48), CGPoint(x: 0.223, y: 0.36), CGPoint(x: 0.267, y: 0.38)],
-             leaves: [0.29, 0.5, 0.67, 0.83], blossoms: [0.72], bud: "flower-yellow", width: 2.1, leafSize: 19),
-        Vine(points: [CGPoint(x: 0.98, y: 0.99), CGPoint(x: 0.925, y: 0.83), CGPoint(x: 0.917, y: 0.61),
-                      CGPoint(x: 0.889, y: 0.42), CGPoint(x: 0.81, y: 0.25), CGPoint(x: 0.733, y: 0.26)],
-             delay: 0.13, leaves: [0.22, 0.4, 0.59, 0.78, 0.91], blossoms: [0.71],
-             bud: "flower-white", width: 2.1, leafSize: 20),
+    private static func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+    // Main stems start within the painted foliage, not at the edges of the canvas. Each has
+    // a hooked tail and a second outward sweep, arranged off-centre around the character.
+    private static let shoots = [
+        Vine(points: [p(0.13, 0.94), p(0.09, 0.78), p(0.13, 0.62), p(0.19, 0.55),
+                      p(0.21, 0.44), p(0.18, 0.36), p(0.20, 0.28), p(0.26, 0.27),
+                      p(0.30, 0.32), p(0.28, 0.39), p(0.24, 0.37), p(0.25, 0.32)],
+             leaves: [0.19, 0.32, 0.44, 0.55, 0.64, 0.71], blossoms: [0.43, 0.69],
+             width: 2.45, leafSize: 18),
+        Vine(points: [p(0.88, 0.95), p(0.91, 0.81), p(0.83, 0.68), p(0.81, 0.55),
+                      p(0.87, 0.48), p(0.88, 0.37), p(0.84, 0.27), p(0.77, 0.21),
+                      p(0.72, 0.23), p(0.71, 0.31), p(0.75, 0.35), p(0.78, 0.31), p(0.76, 0.28)],
+             delay: 0.10, leaves: [0.17, 0.29, 0.39, 0.49, 0.61, 0.73],
+             blossoms: [0.44, 0.7], width: 2.5, leafSize: 19),
+        Vine(points: [p(0.15, 0.91), p(0.16, 0.8), p(0.24, 0.77), p(0.29, 0.69),
+                      p(0.27, 0.59), p(0.22, 0.59), p(0.2, 0.67), p(0.24, 0.7)],
+             delay: 0.24, leaves: [0.21, 0.37, 0.49, 0.62], blossoms: [0.52],
+             width: 1.9, leafSize: 14),
+        Vine(points: [p(0.85, 0.91), p(0.80, 0.81), p(0.74, 0.8), p(0.69, 0.73),
+                      p(0.7, 0.64), p(0.75, 0.63), p(0.78, 0.69), p(0.75, 0.74)],
+             delay: 0.34, leaves: [0.24, 0.4, 0.54, 0.67], blossoms: [0.55],
+             width: 1.8, leafSize: 14),
+        Vine(points: [p(0.13, 0.92), p(0.052, 0.81), p(0.042, 0.65), p(0.075, 0.53), p(0.113, 0.5)],
+             delay: 0.31, leaves: [0.3, 0.51, 0.69], bud: "flower-yellow", width: 1.6, leafSize: 15),
+        Vine(points: [p(0.9, 0.94), p(0.96, 0.78), p(0.955, 0.61), p(0.92, 0.56), p(0.888, 0.59)],
+             delay: 0.38, leaves: [0.25, 0.46, 0.67], bud: "flower-white", width: 1.6, leafSize: 15),
     ]
 
-    static func draw(_ graphics: inout GraphicsContext, size: CGSize, level: Double, sway: Double, time: TimeInterval) {
-        let light = RecordingGrowth.warmth(level)
-        let floor = size.height - 2
-        let moss = Color(uiColor: UIColor(rgb: 0x7A8145))
-        let wash = Path(CGRect(origin: .zero, size: size))
-        // Soil dissolves into paper instead of cutting a straight line across the phone.
-        for edge in [CGFloat(0.16), CGFloat(0.84)] {
-            let centre = CGPoint(x: size.width * edge, y: floor)
-            graphics.fill(wash, with: .radialGradient(
-                Gradient(colors: [moss.opacity(0.29 * light), moss.opacity(0.09 * light), .clear]),
-                center: centre, startRadius: 0, endRadius: min(size.width * 0.24, size.height * 0.46)))
-        }
+    private struct Plant {
+        let name: String
+        let x: CGFloat
+        let lift: CGFloat
+        let width: CGFloat
+        let starts: Double
+        let angle: CGFloat
 
-        let reach = RecordingGrowth.canopy(level)
-        for vine in vines {
-            vine.draw(&graphics, size: size, growth: reach, stem: moss.opacity(0.88))
+        init(_ name: String, _ x: CGFloat, _ lift: CGFloat, _ width: CGFloat, _ starts: Double, _ angle: CGFloat = 0) {
+            self.name = name
+            self.x = x
+            self.lift = lift
+            self.width = width
+            self.starts = starts
+            self.angle = angle
         }
+    }
 
-        let seedlings = IdleBloom.stage(level, from: 0.025, to: 0.24)
-        for (name, x) in [("grass-mid", CGFloat(0.18)), ("sprig", 0.32), ("grass-moss", 0.8)] {
-            Botany.draw(name, in: &graphics, at: CGPoint(x: x * size.width, y: floor),
-                        width: 21 * CGFloat(seedlings), opacity: seedlings * (1 - 0.65 * reach))
-        }
+    private static let undergrowth: [Plant] = [
+        Plant("grass-moss", 0.045, 0, 41, 0.04),
+        Plant("grass-tall", 0.127, 0.09, 29, 0.12, -0.23),
+        Plant("moss-big", 0.26, 0, 46, 0.11),
+        Plant("grass-wide", 0.34, 0, 30, 0.18, 0.2),
+        Plant("sprig", 0.68, 0.02, 25, 0.15, -0.17),
+        Plant("moss-big", 0.74, 0, 43, 0.13),
+        Plant("grass-tall", 0.872, 0.12, 31, 0.22, 0.18),
+        Plant("grass-moss", 0.958, 0.01, 44, 0.08),
+    ]
+
+    private static let groundCover: [Plant] = [
+        Plant("mushroom-yellow", 0.05, -0.012, 19, 0.46, -0.15),
+        Plant("leaf-round", 0.115, 0.09, 21, 0.37, 0.38),
+        Plant("grass-small", 0.19, -0.007, 16, 0.28, -0.16),
+        Plant("mushroom-pair", 0.266, -0.013, 34, 0.32),
+        Plant("flower-white", 0.318, 0.075, 13, 0.52),
+        Plant("sprig", 0.359, -0.008, 22, 0.41, -0.22),
+        Plant("grass-small", 0.413, 0.001, 16, 0.57),
+        Plant("grass-small", 0.584, 0.002, 17, 0.53, 0.13),
+        Plant("mushroom-tan", 0.647, -0.012, 24, 0.47, -0.13),
+        Plant("sprout", 0.702, 0.02, 24, 0.30, -0.15),
+        Plant("mushroom-orange", 0.763, -0.01, 23, 0.54, 0.1),
+        Plant("grass-mid", 0.814, -0.009, 24, 0.42, 0.16),
+        Plant("mushroom-yellow", 0.881, -0.015, 25, 0.63),
+        Plant("mushroom-red", 0.928, 0.008, 20, 0.56, 0.12),
+        Plant("berries-yellow", 0.958, 0.085, 21, 0.49, 0.17),
+    ]
+
+    static func draw(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
+        let floor = max(0, size.height - 21)
+        guard floor > 0 else { return }
+        let mature = RecordingGrowth.warmth(level)
+        let moss = Color(uiColor: UIColor(rgb: 0x78854A))
+        let designArea = CGSize(width: size.width, height: floor)
+        drawGround(&graphics, width: size.width, floor: floor, amount: mature, moss: moss)
+        drawPlants(undergrowth, in: &graphics, size: designArea, level: level)
 
         for side in banks.indices {
             let right = side == 1
             let growth = RecordingGrowth.shelter(level, right: right)
-            let fraction = CGFloat(growth)
             guard let bank = banks[side], growth > 0.001 else { continue }
-            let width = min(size.width * 0.4, size.height * 0.68) * (0.52 + 0.48 * fraction)
+            // A bank expands proportionally about its fixed root, not in from the screen edge.
+            let fullWidth = min(size.width * 0.43, floor * 0.73)
+            let anchor: CGFloat = right ? 0.69 : 0.31
+            let root = (right ? size.width - fullWidth : 0) + fullWidth * anchor
+            let width = fullWidth * CGFloat(0.26 + 0.74 * growth)
             let height = width * bank.ratio
-            let x = right ? size.width - width + 12 * (1 - fraction) : -12 * (1 - fraction)
+            let x = root - width * anchor
             var layer = graphics
-            layer.opacity *= growth
-            layer.draw(bank.art, in: CGRect(x: x, y: floor - height + 1, width: width, height: height))
+            layer.opacity *= IdleBloom.stage(growth, from: 0, to: 0.35)
+            layer.draw(bank.art, in: CGRect(x: x, y: floor - height + 5, width: width, height: height))
         }
 
-        let close = IdleBloom.stage(level, from: 0.44, to: 0.9)
+        let reach = RecordingGrowth.canopy(level)
+        for vine in shoots {
+            vine.draw(&graphics, size: designArea, growth: reach, stem: moss.opacity(0.9))
+        }
+        // Plants in front cover the beginnings of the stems so they emerge from the bed.
+        drawPlants(groundCover, in: &graphics, size: designArea, level: level)
+    }
+
+    static func drawForeground(_ graphics: inout GraphicsContext, size: CGSize, level: Double,
+                               sway: Double, time: TimeInterval) {
+        let floor = max(0, size.height - 21)
+        guard floor > 0, size.width > 0 else { return }
+        let close = IdleBloom.stage(level, from: 0.46, to: 0.91)
         guard close > 0.001 else { return }
         var foreground = graphics
         foreground.addFilter(.blur(radius: 4))
-        let width = min(61, size.height * 0.36) * CGFloat(close)
+        let width = min(62, floor * 0.34) * CGFloat(close)
         let bend = sway > 0 ? CGFloat(sin(time * 0.8) * sway) * 0.055 : 0
-        Botany.draw("leaf-round", in: &foreground, at: CGPoint(x: -25, y: floor + 1),
-                    width: width, angle: -0.54 + bend, anchor: .leading, opacity: 0.63 * close)
-        Botany.draw("leaf-sage", in: &foreground, at: CGPoint(x: size.width + 25, y: floor - 3),
-                    width: width, angle: -2.59 - bend, anchor: .leading, opacity: 0.63 * close)
+        Botany.draw("leaf-round", in: &foreground, at: CGPoint(x: -16, y: floor + 5),
+                    width: width, angle: -0.57 + bend, anchor: .leading, opacity: 0.58 * close)
+        Botany.draw("leaf-sage", in: &foreground, at: CGPoint(x: size.width + 16, y: floor + 6),
+                    width: width, angle: -2.55 - bend, anchor: .leading, opacity: 0.62 * close)
+    }
+
+    private static func drawPlants(_ plants: [Plant], in graphics: inout GraphicsContext,
+                                   size: CGSize, level: Double) {
+        let fitting = min(1, size.width / 390, size.height / 155)
+        for plant in plants {
+            let amount = IdleBloom.stage(level, from: plant.starts, to: plant.starts + 0.24)
+            guard amount > 0.001 else { continue }
+            let root = CGPoint(x: plant.x * size.width, y: size.height * (1 - plant.lift))
+            Botany.draw(plant.name, in: &graphics, at: root, width: plant.width * fitting * CGFloat(amount),
+                        angle: plant.angle, opacity: amount)
+        }
+    }
+
+    private static func drawGround(_ graphics: inout GraphicsContext, width: CGFloat, floor: CGFloat,
+                                   amount: Double, moss: Color) {
+        // Flatten the gradients into pools of soft ground shadow. They also fade below the roots.
+        for (edge, reach, opacity) in [(0.19, 0.27, 0.36), (0.81, 0.27, 0.38), (0.5, 0.37, 0.13)] {
+            let radius = width * CGFloat(reach)
+            guard radius > 0 else { continue }
+            var soil = graphics
+            soil.translateBy(x: width * CGFloat(edge), y: floor + 1)
+            soil.scaleBy(x: 1, y: min(0.12, 16 / radius))
+            let circle = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
+            soil.fill(circle, with: .radialGradient(
+                Gradient(colors: [moss.opacity(opacity * amount), moss.opacity(0.12 * amount), .clear]),
+                center: .zero, startRadius: 0, endRadius: radius))
+        }
     }
 }

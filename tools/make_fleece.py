@@ -1,4 +1,4 @@
-"""Bake the short brushed polar-fleece pile used by the sheet shader.
+"""Bake the short brushed polar-fleece pile used by the waveform canvas.
 
 Usage: python tools/make_fleece.py Recorder/Resources/fleece@3x.png preview.png
 Requires NumPy and Pillow. The first file is a neutral repeating soft-light texture;
@@ -33,11 +33,16 @@ nap = (
 )
 clumps = band(0.08, 0.1, 0.25, 0.024)
 underlay = band(0.14, 0.17, -0.3, 0.048)
-# Subtle directional light only at micro scale. Larger shading follows the live waveform.
-shade = nap - np.roll(nap, (1, 1), (0, 1)) * 0.27
-texture = 0.82 * shade * (1 + 0.14 * np.tanh(clumps)) + 0.34 * underlay
+tufts = band(0.15, 0.21, 0.6, 0.043)
+# Soft islands of compressed/lifted pile: gently lit on one edge and shadowed on the
+# other. The short fibres bunch together here rather than reading as a layer of white noise.
+raised = np.tanh(0.9 * tufts + 0.36 * clumps)
+edge = raised - np.roll(raised, (2, 1), (0, 1))
+microrelief = 0.68 * edge + 0.38 * raised
+texture = (0.59 * nap * (1 + 0.26 * np.tanh(clumps))
+           + 0.42 * underlay + 0.86 * microrelief + 0.12 * clumps)
 texture -= texture.mean()
-grey = np.clip(0.5 + 0.073 * texture / texture.std(), 0, 1)
+grey = np.clip(0.5 + 0.091 * texture / texture.std(), 0, 1)
 Image.fromarray(np.uint8(np.rint(255 * grey)), 'L').save(sys.argv[1], optimize=True)
 
 if len(sys.argv) > 2:
@@ -47,5 +52,5 @@ if len(sys.argv) > 2:
         g = grey[..., None]
         mixed = np.where(g <= 0.5, base - (1 - 2 * g) * base * (1 - base),
                          base + (2 * g - 1) * (np.sqrt(base) - base))
-        previews.append(base + (mixed - base) * 0.73)
+        previews.append(base + (mixed - base) * 0.84)
     Image.fromarray(np.uint8(np.rint(np.concatenate(previews, axis=1) * 255)), 'RGB').save(sys.argv[2])
