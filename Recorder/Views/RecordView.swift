@@ -36,6 +36,18 @@ struct RecordView: View {
         }
     }
 
+    /// How far the take's little garden has grown (DESIGN §5): from active recording time only, so a
+    /// pause freezes it. Back to nothing once the take is saved.
+    private var growth: Double {
+        let showsTake = engine.state.isTakeActive || engine.state == .finalising
+        return showsTake ? RecordingGrowth.level(elapsed: engine.elapsed) : 0
+    }
+
+    /// Shrinking away at the end of a take is animated; growing follows the timer directly.
+    private var growthAnimation: Animation? {
+        growth == 0 ? .easeInOut(duration: 1) : nil
+    }
+
     /// The live left/right peak levels (mono drives both sides). Peaks rather than averages, so the
     /// lobes jump with each note or syllable.
     private var inputLevels: (left: Double, right: Double) {
@@ -65,9 +77,16 @@ struct RecordView: View {
             // Calm space; the gnome shrinks first when text or messages need the room, and never
             // overlaps the timer or the controls.
             GnomeArt(number: gnome)
-                .frame(maxWidth: .infinity, maxHeight: 300)
+                .frame(maxWidth: .infinity, maxHeight: 300, alignment: .bottom)
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
+                // Full width, with its ground at the gnome's feet.
+                .background {
+                    GardenView(level: growth,
+                               swaying: engine.state == .recording && metersShouldRun && !reduceMotion
+                                   && !ProcessInfo.processInfo.isLowPowerModeEnabled)
+                        .animation(growthAnimation, value: growth)
+                }
                 .padding(.vertical, 8)
             if showDebug {
                 DebugReadout(route: engine.route, recorderChannels: engine.recorderChannelCount)
@@ -78,7 +97,12 @@ struct RecordView: View {
             panel
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.fleeceBackground)
+        .background {
+            Color.fleeceBackground
+                .overlay(Color(uiColor: Palette.buttercup).opacity(0.1 * RecordingGrowth.warmth(growth)))
+                .animation(growthAnimation, value: growth)
+                .ignoresSafeArea()
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             tabBar
         }
@@ -238,7 +262,8 @@ struct RecordView: View {
         .padding(.top, Self.lobeHeight + 14)
         .padding(.bottom, 20)
         .background(
-            LiveFleecePanel(palette: .recorder, lobeHeight: Self.lobeHeight, mode: waveformMode, input: inputLevels)
+            LiveFleecePanel(palette: .recorderWarmed(RecordingGrowth.warmth(growth)), lobeHeight: Self.lobeHeight,
+                            mode: waveformMode, input: inputLevels)
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 6)

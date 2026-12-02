@@ -22,3 +22,15 @@ final class IdleBloomTests: XCTestCase {
         XCTAssertEqual(IdleBloom.stage(0.65, from: 0.3, to: 1), 0.5, accuracy: 1e-9)
     }
 }
+
+/// Recording growth's timing (DESIGN §5).
+final class RecordingGrowthTests: XCTestCase {
+    func testQuietStartThenGrowsWithActiveTimeAndHolds() {
+        XCTAssertEqual(RecordingGrowth.level(elapsed: 0), 0)
+        XCTAssertEqual(RecordingGrowth.level(elapsed: 8), 0)
+        XCTAssertGreaterThan(RecordingGrowth.level(elapsed: 30), 0)
+        XCTAssertLessThan(RecordingGrowth.level(elapsed: 30), RecordingGrowth.level(elapsed: 90))
+        XCTAssertEqual(RecordingGrowth.level(elapsed: 120), 1, accuracy: 1e-9)
+        XCTAssertEqual(RecordingGrowth.level(elapsed: 7200), 1)
+    }
+}

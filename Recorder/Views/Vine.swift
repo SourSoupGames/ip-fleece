@@ -14,6 +14,7 @@ struct Vine {
     /// A small bud at the tip once fully grown: orange or cream.
     var bud: UIColor?
     var width: CGFloat = 2.2
+    var colour: Color = Vine.stem
 
     static let stem = Color(uiColor: UIColor(rgb: 0x9DB08F))
     static let ink = Color(uiColor: UIColor(rgb: 0x1F2D28))
@@ -26,10 +27,10 @@ struct Vine {
         var path = Path()
         path.addSmoothCurve(through: points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
         let grown = path.trimmedPath(from: 0, to: local)
-        graphics.stroke(grown, with: .color(Self.stem.opacity(0.85)),
+        graphics.stroke(grown, with: .color(colour.opacity(0.85)),
                         style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
         // A thinner second pass a hair off the first, like a quick pen sketch.
-        graphics.stroke(grown.offsetBy(dx: 0.9, dy: -0.7), with: .color(Self.stem.opacity(0.45)),
+        graphics.stroke(grown.offsetBy(dx: 0.9, dy: -0.7), with: .color(colour.opacity(0.45)),
                         style: StrokeStyle(lineWidth: width * 0.45, lineCap: .round))
         for (index, at) in leaves.enumerated() {
             let unfurl = min(max((local - at) / 0.1, 0), 1)

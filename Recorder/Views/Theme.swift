@@ -20,6 +20,16 @@ enum Palette {
 }
 
 extension UIColor {
+    /// `a` blended towards `b` by `t` (0...1), in sRGB.
+    static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+        var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t,
+                       alpha: a1 + (a2 - a1) * t)
+    }
+
     convenience init(rgb: UInt32, alpha: CGFloat = 1) {
         self.init(red: CGFloat((rgb >> 16) & 0xFF) / 255,
                   green: CGFloat((rgb >> 8) & 0xFF) / 255,
@@ -73,6 +83,15 @@ struct PanelPalette {
                                        text: Color(uiColor: Palette.paper),
                                        controlFill: Color(uiColor: UIColor(rgb: 0xDCE2D2)),
                                        controlGlyph: Color(uiColor: Palette.forest))
+    /// The recorder panel with its lobe tips warmed towards buttercup as a long take grows (DESIGN §5).
+    /// Only the tips change, so the labels keep their contrast.
+    static func recorderWarmed(_ warmth: Double) -> PanelPalette {
+        var palette = recorder
+        let t = CGFloat(min(max(warmth, 0), 1)) * 0.55
+        palette.tip = Color(uiColor: UIColor.mix(UIColor(rgb: 0xA4B4A2), Palette.buttercup, t))
+        return palette
+    }
+
     static let player = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xCAD4C1)),
                                      surface: Color(uiColor: UIColor(rgb: 0xB7C4AE)),
                                      base: Color(uiColor: Palette.sage),
