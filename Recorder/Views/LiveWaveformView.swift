@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The motion of the connected waveform (SPEC §3, DESIGN §7): five lobes along the panel's top edge,
+/// The motion of the connected waveform (SPEC §3, DESIGN §7): five lobes rising out of the panel,
 /// each a stiff, slightly bouncy spring whose target is the real peak level.
 ///
 /// - Left lobes follow the left channel and right lobes the right; the middle one gets both.
@@ -108,9 +108,11 @@ final class BlobSimulator {
         let x: CGFloat = centre + offset + spacing * 0.08 * wander
 
         let swell: Double = min(max(state.height, 0), 1)
-        let baseWidth: CGFloat = spacing * (0.5 + 0.14 * Seeded.unit(seed &+ 7))
+        let baseWidth: CGFloat = spacing * (0.52 + 0.14 * Seeded.unit(seed &+ 7))
         let stretch: CGFloat = CGFloat(0.9 + 0.3 * swell)
-        return FleecePanelShape.Lobe(x: x, height: CGFloat(height), halfWidth: baseWidth * stretch)
+        // Heads splay outwards from the middle, so neighbouring necks never lean into each other.
+        let lean: CGFloat = (CGFloat(index) - CGFloat(Self.lobeCount - 1) / 2) * 0.35 + 0.15 * (Seeded.unit(seed &+ 17) - 0.5)
+        return FleecePanelShape.Lobe(x: x, height: CGFloat(height), halfWidth: baseWidth * stretch, lean: lean)
     }
 
     // MARK: - Helpers

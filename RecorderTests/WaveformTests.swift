@@ -114,4 +114,22 @@ final class WaveformTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(bounds.minY, -0.5, "merged lobes never rise above the lobe zone")
         XCTAssertLessThanOrEqual(bounds.maxY, 240.5)
     }
+
+    /// Heads never rise above the zone, sit inside the panel when quiet, and keep a neck wide enough to
+    /// survive the melt (no detached circles).
+    func testHeadsStayAttachedAndInsideTheZone() {
+        for lobeHeight: CGFloat in [44, 92] {
+            var previous: CGFloat = -.infinity
+            for height in stride(from: CGFloat(0), through: 1.2, by: 0.1) {
+                let lobe = FleecePanelShape.Lobe(x: 100, height: height, halfWidth: 40, lean: 0.7)
+                let head = FleecePanelShape.head(for: lobe, lobeHeight: lobeHeight)
+                XCTAssertLessThanOrEqual(head.lift + head.radius, lobeHeight + 0.001, "never above the zone")
+                XCTAssertGreaterThan(head.neck, FleecePanelShape.melt, "the neck survives the melt")
+                XCTAssertGreaterThanOrEqual(head.lift, previous, "louder never sits lower")
+                previous = head.lift
+            }
+            let quiet = FleecePanelShape.head(for: .init(x: 100, height: 0, halfWidth: 40), lobeHeight: lobeHeight)
+            XCTAssertLessThan(quiet.lift, 0, "silence is a low bump inside the panel")
+        }
+    }
 }

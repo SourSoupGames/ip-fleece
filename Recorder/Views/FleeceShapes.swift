@@ -63,21 +63,31 @@ struct WobblyLine: Shape {
     }
 }
 
-/// The fleece panel (DESIGN §7): a rounded panel whose top edge swells into soft lobes, drawn as one
-/// closed path so lobes and panel are a single silhouette with no seam.
+/// The fleece panel (DESIGN §7) before it's melted: the panel body plus, for each lobe, a round head on
+/// a neck. `FleecePanelFill` blurs this and cuts it at half opacity (metaballs), so heads, necks and
+/// panel merge into one soft silhouette with narrow necks, like attached lava-lamp blobs.
 ///
-/// The top edge is a 1-D metaball field. Each lobe is an elliptical dome (round top, steep sides, like the
-/// mockups); domes combine by a soft maximum (cube root of the sum of cubes), so overlapping neighbours
-/// merge into broad necks, and a light smoothing pass turns each foot and neck into a liquid fillet
-/// instead of a sharp V.
+/// A quiet lobe's head sits mostly inside the panel, a low bump; a loud one rises on its neck until the
+/// head's top touches the top of the lobe zone, never above it.
 struct FleecePanelShape: Shape {
     struct Lobe: Equatable {
         /// Centre, in points from the shape's left edge.
         var x: CGFloat
         /// 0...1 of the lobe zone.
         var height: CGFloat
-        /// Half of the dome's base, in points.
+        /// Half of the lobe's footprint, in points.
         var halfWidth: CGFloat
+        /// -1...1: how far the head leans sideways off its neck as it rises.
+        var lean: CGFloat = 0
+    }
+
+    /// A lobe's head: centre `x`, `lift` above the panel's resting top edge (negative is inside the
+    /// panel), its radius, and the neck's half width.
+    struct Head: Equatable {
+        var x: CGFloat
+        var lift: CGFloat
+        var radius: CGFloat
+        var neck: CGFloat
     }
 
     var lobes: [Lobe]
@@ -85,65 +95,37 @@ struct FleecePanelShape: Shape {
     var lobeHeight: CGFloat
     var cornerRadius: CGFloat = 30
 
-    /// One dome at most this tall, so two merged at full height still fit the zone.
-    static let maxLobe: CGFloat = 0.82
-    private static let sampleSpacing: CGFloat = 4
-    /// Smoothing radius, in samples: about 6 points of fillet at feet and necks, small enough to keep
-    /// the necks between lobes distinct.
-    private static let smoothing = 2
+    /// The blur that melts the pieces together. Necks stay wider than this, so a head never comes loose.
+    static let melt: CGFloat = 10
+
+    static func head(for lobe: Lobe, lobeHeight: CGFloat) -> Head {
+        let swell = min(max(lobe.height, 0), 1)
+        let radius = max(1, min(lobe.halfWidth * (0.4 + 0.28 * swell), lobeHeight * 0.42))
+        let rest = -radius * 0.8
+        let lift = rest + swell * (lobeHeight - radius - rest)
+        let neck = min(max(radius * 0.55, melt * 1.3), radius)
+        return Head(x: lobe.x + lobe.lean * radius * 0.35 * swell, lift: lift, radius: radius, neck: neck)
+    }
 
     func path(in rect: CGRect) -> Path {
         let top = rect.minY + lobeHeight
-        let radius = max(0, min(cornerRadius, (rect.maxY - top) / 2, rect.width / 4))
-        let left = rect.minX, right = rect.maxX
-        let edgeStart = left + radius, edgeEnd = right - radius
-        let samples = max(8, Int((edgeEnd - edgeStart) / Self.sampleSpacing))
-        let xs = (0...samples).map { edgeStart + (edgeEnd - edgeStart) * CGFloat($0) / CGFloat(samples) }
-
-        let raw = xs.map { x -> CGFloat in
-            var sum: CGFloat = 0
-            for lobe in lobes where lobe.halfWidth > 0 && lobe.height > 0 {
-                let u = (x - rect.minX - lobe.x) / lobe.halfWidth
-                guard abs(u) < 1 else { continue }
-                let dome = min(lobe.height, 1) * Self.maxLobe * lobeHeight * (1 - u * u).squareRoot()
-                sum += dome * dome * dome
-            }
-            return CGFloat(pow(Double(sum), 1.0 / 3.0))
+        let body = CGRect(x: rect.minX, y: top, width: rect.width, height: max(0, rect.maxY - top))
+        var path = Path(roundedRect: body, cornerRadius: min(cornerRadius, body.height / 2), style: .continuous)
+        for lobe in lobes where lobe.halfWidth > 0 {
+            let head = Self.head(for: lobe, lobeHeight: lobeHeight)
+            let centre = CGPoint(x: rect.minX + head.x, y: top - head.lift)
+            path.addEllipse(in: CGRect(x: centre.x - head.radius, y: centre.y - head.radius,
+                                       width: head.radius * 2, height: head.radius * 2))
+            guard head.lift > 0 else { continue }
+            // The neck runs from the panel up to the head, slanting with the lean.
+            let foot = rect.minX + lobe.x
+            path.move(to: CGPoint(x: foot - head.neck, y: top + Self.melt))
+            path.addLine(to: CGPoint(x: centre.x - head.neck, y: centre.y))
+            path.addLine(to: CGPoint(x: centre.x + head.neck, y: centre.y))
+            path.addLine(to: CGPoint(x: foot + head.neck, y: top + Self.melt))
+            path.closeSubpath()
         }
-        let lift = Self.smoothed(raw).map { min($0, lobeHeight) }
-        let edge = zip(xs, lift).map { CGPoint(x: $0, y: top - $1) }
-        guard let first = edge.first, let last = edge.last else { return Path(rect) }
-
-        var path = Path()
-        path.move(to: CGPoint(x: left, y: rect.maxY - radius))
-        path.addLine(to: CGPoint(x: left, y: top + radius))
-        // Top corners curve up into the edge, so a lobe near a corner rises straight out of the side.
-        path.addQuadCurve(to: first, control: CGPoint(x: left, y: first.y))
-        path.continueSmoothCurve(through: edge)
-        path.addQuadCurve(to: CGPoint(x: right, y: top + radius), control: CGPoint(x: right, y: last.y))
-        path.addLine(to: CGPoint(x: right, y: rect.maxY - radius))
-        path.addArc(tangent1End: CGPoint(x: right, y: rect.maxY), tangent2End: CGPoint(x: right - radius, y: rect.maxY),
-                    radius: radius)
-        path.addLine(to: CGPoint(x: left + radius, y: rect.maxY))
-        path.addArc(tangent1End: CGPoint(x: left, y: rect.maxY), tangent2End: CGPoint(x: left, y: rect.maxY - radius),
-                    radius: radius)
-        path.closeSubpath()
         return path
-    }
-
-    /// A small triangular blur; the ends repeat their edge value.
-    private static func smoothed(_ values: [CGFloat]) -> [CGFloat] {
-        let count = values.count
-        guard count > 2 else { return values }
-        return (0..<count).map { index in
-            var total: CGFloat = 0, weights: CGFloat = 0
-            for offset in -smoothing...smoothing {
-                let weight = CGFloat(smoothing + 1 - abs(offset))
-                total += values[min(max(index + offset, 0), count - 1)] * weight
-                weights += weight
-            }
-            return total / weights
-        }
     }
 }
 
@@ -188,37 +170,57 @@ extension Path {
     }
 }
 
-/// The panel's fill, drawn in one `Canvas` pass: a vertical gradient across the whole silhouette,
-/// lobes included, then the fleece nap under soft light, so waveform and panel read as one fabric
-/// (DESIGN §3, §7). `lobes` gets the panel width and is called once per draw.
+/// The panel's fill: a vertical gradient with the fleece nap under soft light, cut to the melted
+/// silhouette of `FleecePanelShape`, so lobes and panel are one fabric with no seam (DESIGN §3, §7).
+/// `lobes` gets the panel width and is called once per draw.
+///
+/// The canvas overhangs the panel by `overhang` on every side, so the blur never meets the canvas edge
+/// (which would shave the panel's sides and the lobes' heads flat).
 struct FleecePanelFill: View {
     var palette: PanelPalette
     var lobeHeight: CGFloat
     var lobes: (CGFloat) -> [FleecePanelShape.Lobe]
 
-    /// `Resources/fleece@3x.png`: a seamless, mid-grey heathered nap, neutral under soft light. At @3x one
+    /// `Resources/fleece@3x.png`: a seamless, mid-grey soft nap, neutral under soft light. At @3x one
     /// texture pixel is one screen pixel on the iPhone, so the fibres stay sharp.
     private static let fleece: Image? = UIImage(named: "fleece").map { Image(uiImage: $0) }
+    private static let overhang: CGFloat = 24
 
     var body: some View {
         Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            let path = FleecePanelShape(lobes: lobes(size.width), lobeHeight: lobeHeight).path(in: rect)
-            let split = size.height > 0 ? min(0.9, max(0, lobeHeight / size.height)) : 0
-            context.fill(path, with: .linearGradient(
-                Gradient(stops: [
-                    .init(color: palette.tip, location: 0),
-                    .init(color: palette.surface, location: split),
-                    .init(color: palette.base, location: 1),
-                ]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            if let fleece = Self.fleece {
-                var nap = context
-                nap.blendMode = .softLight
-                nap.opacity = 0.8
-                nap.fill(path, with: .tiledImage(fleece))
+            let inset = Self.overhang
+            let panel = CGRect(x: inset, y: inset, width: max(0, size.width - 2 * inset),
+                               height: max(0, size.height - 2 * inset))
+            let blobs = FleecePanelShape(lobes: lobes(panel.width), lobeHeight: lobeHeight).path(in: panel)
+            let everything = Path(CGRect(origin: .zero, size: size))
+            let split = panel.height > 0 ? min(0.9, max(0, lobeHeight / panel.height)) : 0
+            context.drawLayer { fabric in
+                fabric.fill(everything, with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: palette.tip, location: 0),
+                        .init(color: palette.surface, location: split),
+                        .init(color: palette.base, location: 1),
+                    ]),
+                    startPoint: CGPoint(x: 0, y: panel.minY), endPoint: CGPoint(x: 0, y: panel.maxY)))
+                if let fleece = Self.fleece {
+                    var nap = fabric
+                    nap.blendMode = .softLight
+                    nap.opacity = 0.8
+                    nap.fill(everything, with: .tiledImage(fleece))
+                }
+                // Keep the fabric only inside the melted silhouette. Filters apply in reverse order of
+                // adding: blur to melt, cut at half opacity, then a hair of blur to smooth the cut edge.
+                fabric.blendMode = .destinationIn
+                fabric.drawLayer { mask in
+                    mask.addFilter(.blur(radius: 0.5))
+                    mask.addFilter(.alphaThreshold(min: 0.5, color: .white))
+                    mask.addFilter(.blur(radius: FleecePanelShape.melt))
+                    mask.fill(blobs, with: .color(.white))
+                }
             }
         }
+        .padding(-Self.overhang)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
