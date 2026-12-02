@@ -534,7 +534,7 @@ struct BloomBackdrop: View {
                              time: still ? 0 : time)
                 let growth = IdleBloom.stage(level, from: 0.15, to: 0.95)
                 // Light sage stems, lighter than the forest behind them (4.png).
-                let stem = Color(uiColor: UIColor(rgb: 0xA3BE8E)).opacity(0.9)
+                let stem = Color(uiColor: UIColor(rgb: 0xA3BE8E)).opacity(0.78)
                 for vine in Vine.library {
                     vine.draw(&graphics, size: size, growth: growth, stem: stem)
                 }
@@ -563,7 +563,7 @@ struct BloomBackdrop: View {
     /// it's exactly the page's forest.
     private static func drawWash(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
         let everything = Path(CGRect(origin: .zero, size: size))
-        let middle = Color(uiColor: sunlight(at: 0.2 * level))
+        let middle = Color(uiColor: sunlight(at: 0.23 * level))
         let forest = Color(uiColor: sunlight(at: 0))
         graphics.fill(everything, with: .radialGradient(
             Gradient(colors: [middle, forest]),
@@ -586,9 +586,15 @@ struct BloomBackdrop: View {
         light.fill(everything, with: .radialGradient(
             Gradient(colors: [warm.opacity(0.5 * amount), warm.opacity(0.14 * amount), .clear]),
             center: sun, startRadius: 0, endRadius: size.width * 0.62))
+        // Long, low-contrast reflected light through the centre gives the two brighter pools a
+        // shared atmosphere. Leave the edges green and the cream lettering readable.
+        let reflected = Color(uiColor: UIColor(rgb: 0xC3B95A))
         light.fill(everything, with: .radialGradient(
-            Gradient(colors: [Color(uiColor: Palette.buttercup).opacity(0.38 * amount), .clear]),
-            center: CGPoint(x: size.width * 0.74, y: size.height * 0.66), startRadius: 0, endRadius: size.width * 0.38))
+            Gradient(colors: [reflected.opacity(0.16 * amount), .clear]),
+            center: CGPoint(x: size.width * 0.55, y: size.height * 0.47), startRadius: 0, endRadius: size.width * 0.66))
+        light.fill(everything, with: .radialGradient(
+            Gradient(colors: [warm.opacity(0.46 * amount), reflected.opacity(0.16 * amount), .clear]),
+            center: CGPoint(x: size.width * 0.76, y: size.height * 0.72), startRadius: 0, endRadius: size.width * 0.45))
         light.drawLayer { beams in
             beams.addFilter(.blur(radius: 22))
             let length = size.height * 0.75
@@ -694,29 +700,66 @@ private struct DreamWarp: ViewModifier {
 /// everything (4.png), for depth. Kept to the very corners, away from the controls. Never hit-testable.
 struct BloomForeground: View {
     @Environment(IdleBloom.self) private var bloom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: !bloom.showing)) { context in
-            let amount = IdleBloom.stage(bloom.level(at: context.date), from: 0.55, to: 1)
+        TimelineView(.animation(minimumInterval: bloom.lowPower ? 0.5 : 1.0 / 20, paused: !bloom.showing)) { context in
+            let level = bloom.level(at: context.date)
+            let leaves = IdleBloom.stage(level, from: 0.4, to: 0.95)
+            let still = reduceMotion || bloom.lowPower
+            let time = still ? 0 : context.date.timeIntervalSinceReferenceDate
             Canvas { graphics, size in
-                guard amount > 0.001 else { return }
-                // Soft and a little lighter than the sprites, like leaves lit from behind (4.png).
-                graphics.addFilter(.brightness(0.12))
-                graphics.addFilter(.blur(radius: 3))
-                let reach = CGFloat(amount)
-                let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
-                    ("leaf-round", CGPoint(x: -16, y: size.height + 8), 82, -0.9),
-                    ("leaf-sage", CGPoint(x: -22, y: size.height - 46), 70, -0.35),
-                    ("leaf-sage", CGPoint(x: size.width + 18, y: size.height + 6), 86, -2.3),
-                    ("leaf-round", CGPoint(x: size.width + 20, y: size.height - 52), 64, -2.75),
-                ]
-                for (name, root, width, angle) in corners {
-                    Botany.draw(name, in: &graphics, at: root, width: width * reach, angle: angle,
-                                anchor: UnitPoint(x: 0.02, y: 0.5), opacity: 0.85)
+                guard leaves > 0.001 else { return }
+                drawLeaves(&graphics, size: size, amount: leaves, time: time)
+                if !still {
+                    drawEdgeMotes(&graphics, size: size, amount: leaves, time: time)
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func drawLeaves(_ graphics: inout GraphicsContext, size: CGSize, amount: Double, time: TimeInterval) {
+        // A softly lit midground frames the player; much larger, softer leaves in the extreme
+        // corners suggest something right in front of the lens. Neither reaches the tap targets.
+        let leaves: [(String, CGPoint, CGFloat, CGFloat)] = [
+            ("leaf-sage", CGPoint(x: -6, y: size.height * 0.86), 51, -0.98),
+            ("leaf-round", CGPoint(x: size.width + 4, y: size.height * 0.89), 58, -2.3),
+            ("leaf-gold", CGPoint(x: size.width + 3, y: size.height * 0.85), 31, -1.94),
+            ("leaf-round", CGPoint(x: -14, y: size.height + 5), 97, -0.77),
+            ("leaf-sage", CGPoint(x: -19, y: size.height - 43), 77, -0.4),
+            ("leaf-round", CGPoint(x: size.width + 14, y: size.height + 7), 104, -2.36),
+            ("leaf-sage", CGPoint(x: size.width + 16, y: size.height - 48), 68, -2.66),
+        ]
+        let reach = CGFloat(amount)
+        for (index, leaf) in leaves.enumerated() {
+            let (name, root, width, angle) = leaf
+            let near = index >= 3
+            var layer = graphics
+            layer.addFilter(.brightness(near ? 0.03 : 0.09))
+            layer.addFilter(.blur(radius: near ? 7 : 1))
+            let sway = time == 0 ? 0 : CGFloat(sin(time * 0.32 + Double(index) * 1.8)) * 0.045 * reach
+            Botany.draw(name, in: &layer, at: root, width: width * reach, angle: angle + sway,
+                        anchor: UnitPoint(x: 0.02, y: 0.5), opacity: near ? 0.67 * amount : 0.9 * amount)
+        }
+    }
+
+    private func drawEdgeMotes(_ graphics: inout GraphicsContext, size: CGSize, amount: Double, time: TimeInterval) {
+        let honey = Color(uiColor: UIColor(rgb: 0xFFE18A))
+        for index in 0..<6 {
+            let seed = UInt64(index) &* 97 &+ 53
+            let phase = (time * 0.03 + Double(Seeded.unit(seed))).truncatingRemainder(dividingBy: 1)
+            let across = CGFloat(12 + 12 * sin(time * 0.22 + Double(index)))
+            let x = index.isMultiple(of: 2) ? across : size.width - across
+            let y = size.height * (0.99 - 0.28 * CGFloat(phase))
+            let centre = CGPoint(x: x, y: y)
+            let radius = 10 + Seeded.unit(seed &+ 3) * 8
+            let shape = Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+            let opacity = 0.35 * amount * sin(Double.pi * phase)
+            graphics.fill(shape, with: .radialGradient(
+                Gradient(colors: [honey.opacity(opacity), honey.opacity(opacity * 0.28), .clear]),
+                center: centre, startRadius: 0, endRadius: radius))
+        }
     }
 }

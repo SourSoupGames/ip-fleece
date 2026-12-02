@@ -214,7 +214,17 @@ struct FleecePanelFill: View {
                                height: max(0, size.height - 2 * inset))
             let blobs = FleecePanelShape(lobes: lobes(panel.width), lobeHeight: lobeHeight).path(in: panel)
             let everything = Path(CGRect(origin: .zero, size: size))
-            let split = panel.height > 0 ? min(0.9, max(0, lobeHeight / panel.height)) : 0
+            guard panel.width > 0, panel.height > 0 else { return }
+            let split = min(0.9, max(0, lobeHeight / panel.height))
+            // Separation from the page without a sticker-like outline. The shadow follows the same
+            // melted silhouette as the fabric, including the changing crest and sidewalls.
+            context.drawLayer { ambient in
+                ambient.translateBy(x: -1, y: 5)
+                ambient.addFilter(.blur(radius: 6))
+                ambient.addFilter(.alphaThreshold(min: 0.5, color: .black.opacity(0.16)))
+                ambient.addFilter(.blur(radius: FleecePanelShape.melt))
+                ambient.fill(blobs, with: .color(.white))
+            }
             context.drawLayer { fabric in
                 fabric.fill(everything, with: .linearGradient(
                     Gradient(stops: [
@@ -222,36 +232,46 @@ struct FleecePanelFill: View {
                         .init(color: palette.surface, location: split),
                         .init(color: palette.base, location: 1),
                     ]),
-                    startPoint: CGPoint(x: 0, y: panel.minY), endPoint: CGPoint(x: 0, y: panel.maxY)))
-                // The glow stays within the lobe zone and just under it, clear of the panel's labels.
+                    startPoint: CGPoint(x: panel.maxX, y: panel.minY),
+                    endPoint: CGPoint(x: panel.minX + panel.width * 0.26, y: panel.maxY)))
+                // A broad amber key, not a coloured spot. The inner rim below makes this light roll
+                // over each crest as the silhouette moves.
                 fabric.fill(everything, with: .radialGradient(
-                    Gradient(colors: [palette.glow, palette.glow.opacity(0)]),
-                    center: CGPoint(x: panel.minX + panel.width * 0.74, y: panel.minY + lobeHeight * 0.35),
-                    startRadius: 0, endRadius: lobeHeight * 1.5))
+                    Gradient(stops: [.init(color: palette.glow, location: 0),
+                                     .init(color: palette.glow.opacity(0.45), location: 0.5),
+                                     .init(color: .clear, location: 1)]),
+                    center: CGPoint(x: panel.minX + panel.width * 0.83, y: panel.minY + lobeHeight * 0.19),
+                    startRadius: 0, endRadius: max(lobeHeight * 1.6, panel.width * 0.48)))
                 fabric.fill(everything, with: .radialGradient(
-                    Gradient(colors: [Color.black.opacity(0.1), .clear]),
-                    center: CGPoint(x: panel.minX + panel.width * 0.1, y: panel.maxY),
-                    startRadius: 0, endRadius: panel.width * 0.6))
+                    Gradient(colors: [Color.black.opacity(0.13), .clear]),
+                    center: CGPoint(x: panel.minX + panel.width * 0.19, y: panel.maxY),
+                    startRadius: 0, endRadius: panel.width * 0.62))
                 // Volume, like stuffed fleece (2.png): a soft shade inside the lower edges and a warm rim
                 // inside the upper ones, each from a blurred copy of the silhouette shifted the other way.
                 fabric.drawLayer { shade in
-                    shade.fill(everything, with: .color(.black.opacity(0.24)))
+                    shade.fill(everything, with: .color(.black.opacity(0.32)))
                     shade.blendMode = .destinationOut
-                    shade.addFilter(.blur(radius: 14))
-                    shade.translateBy(x: 4, y: -12)
+                    shade.addFilter(.blur(radius: 16))
+                    shade.translateBy(x: 7, y: -12)
                     shade.fill(blobs, with: .color(.white))
                 }
                 fabric.drawLayer { rim in
-                    rim.fill(everything, with: .color(Color(uiColor: Palette.paper).opacity(0.3)))
+                    let linen = Color(uiColor: Palette.paper)
+                    rim.fill(everything, with: .linearGradient(
+                        Gradient(stops: [.init(color: linen.opacity(0.72), location: 0),
+                                         .init(color: linen.opacity(0.34), location: 0.43),
+                                         .init(color: .clear, location: 1)]),
+                        startPoint: CGPoint(x: panel.maxX, y: panel.minY),
+                        endPoint: CGPoint(x: panel.midX, y: panel.minY + lobeHeight + 38)))
                     rim.blendMode = .destinationOut
-                    rim.addFilter(.blur(radius: 9))
-                    rim.translateBy(x: -2, y: 8)
+                    rim.addFilter(.blur(radius: 11))
+                    rim.translateBy(x: -5, y: 9)
                     rim.fill(blobs, with: .color(.white))
                 }
                 if let fleece = Self.fleece {
                     var nap = fabric
                     nap.blendMode = .softLight
-                    nap.opacity = 0.8
+                    nap.opacity = 0.66
                     nap.fill(everything, with: .tiledImage(fleece))
                 }
                 // Keep the fabric only inside the melted silhouette. Filters apply in reverse order of

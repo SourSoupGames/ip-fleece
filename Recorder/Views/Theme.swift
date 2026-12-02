@@ -96,14 +96,22 @@ struct PanelPalette {
         return palette
     }
 
-    /// A touch paler than mockup 02, as in new-mockups/4.png.
+    /// The pale sage playback panel before Dream lighting.
     static let player = PanelPalette(tip: Color(uiColor: UIColor(rgb: 0xD7DFCB)),
                                      surface: Color(uiColor: UIColor(rgb: 0xC4CFB9)),
                                      base: Color(uiColor: UIColor(rgb: 0xB5C2AA)),
                                      text: Color(uiColor: Palette.forest),
                                      controlFill: Color(uiColor: Palette.forest),
                                      controlGlyph: Color(uiColor: Palette.paper),
-                                     glow: Color(uiColor: Palette.buttercup).opacity(0.28))
+                                     glow: Color(uiColor: Palette.buttercup).opacity(0.17))
+
+    /// Same amber key as the surrounding Dream scene, confined to the upper fabric so ink stays dark.
+    static func playerWarmed(_ warmth: Double) -> PanelPalette {
+        var palette = player
+        let w = min(max(warmth, 0), 1)
+        palette.glow = Color(uiColor: UIColor(rgb: 0xF8D77F)).opacity(0.17 + 0.36 * w)
+        return palette
+    }
 }
 
 extension Font {

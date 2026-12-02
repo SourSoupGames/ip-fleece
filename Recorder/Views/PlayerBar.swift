@@ -5,6 +5,7 @@ import SwiftUI
 /// them, a seek control, then previous, play/pause and next in the middle.
 struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
+    @Environment(IdleBloom.self) private var bloom: IdleBloom?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isTabVisible) private var isTabVisible
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -64,7 +65,8 @@ struct PlayerBar: View {
         .padding(.top, Self.lobeHeight - 2)
         .padding(.bottom, 8)
         .background(
-            LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
+            LiveFleecePanel(palette: .playerWarmed(IdleBloom.stage(bloom?.grown ?? 0, from: 0.15, to: 0.85)),
+                            lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
         )
         .padding(.horizontal, 12)
         .task(id: player.isPlaying && isOnScreen) {
