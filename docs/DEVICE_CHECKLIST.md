@@ -75,3 +75,18 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] Turn on Reduce Motion: no bounce, swell or lobe overshoot, and everything still works.
 - [ ] Leaf button → info page: full screen (can't be swiped away). Letters jiggle; shaking scatters them under gravity; shaking again or a double tap puts them back; your finger pushes them. Done closes it.
 - [ ] With the app idle on the Record screen, there's no ongoing battery drain.
+
+## Fleece refinement (DESIGN.md revision, v0.14–0.17)
+- [ ] **Titles:** the handwritten "fleece" and "your sounds" look like the drawings (no clipped strokes, crisp edges). Dark ink on Record, cream in the Library. VoiceOver reads "Fleece" and "Your sounds".
+- [ ] **Gnome:** a different gnome on each new recording and each time you switch to Record, with a quick pop and no fade. All gnomes look about the same size and stand on the same line.
+- [ ] **Fleece texture:** soft and brushed, not felt or carpet, with no visible tiling seams on either panel.
+- [ ] **Recorder captions:** "Waiting to listen…" and "Listening to the room" are gone, and the controls don't jump when Paused/Finalising captions appear. The phrases under the timer are still there.
+- [ ] **Tabs:** switching slides the screens sideways quickly, with no fade. Reduce Motion makes it instant.
+- [ ] **Animations:** row play blobs squash smoothly; the player's play/pause swaps without a crossfade; the mode toggles' bounce is short. Motion looks 120 Hz on a ProMotion iPhone.
+- [ ] **Player:** shorter than before. The title is full width; shuffle/continuous sit left of the transport and repeat right. Every list row can scroll above the player.
+- [ ] **Waveform:** loud sound rises as round heads on narrower necks that merge into the panel. Silence settles to low bumps. No holes, detached circles or flat-topped lobes. One gradient and texture across the whole shape. The scrubber stays accurate. Scrolling and recording stay smooth (watch the frame rate and warmth).
+- [ ] **Idle Bloom:** play something in the Library and don't touch it. Around 10 s it brightens and pollen drifts; vines grow from the edges; around 45 s the controls float off; around 60 s a gnome pops up beside the title.
+- [ ] Tapping anywhere springs the controls home, and the tap still works (on a floated button, it hits the button where it is now).
+- [ ] An automatic track change doesn't reset the bloom. Pause, Next, scrolling, rename, menus, switching tabs or locking the phone settle it.
+- [ ] Reduce Motion: no floating or pollen. Low Power Mode: no floating or pollen.
+- [ ] **Recording growth:** record for 2+ minutes. Ground line and warmth after ~10 s, grass by ~30 s, stems and mushrooms by ~90 s, gentle sway at the end. Pause freezes it and resume continues. Saving shrinks it away. Stop is instant throughout. A background or locked recording still saves normally.
