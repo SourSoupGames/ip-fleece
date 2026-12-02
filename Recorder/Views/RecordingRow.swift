@@ -18,8 +18,12 @@ struct RecordingRow: View {
     let onRename: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 42
+    @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 36
     @State private var blobTaps = 0
+
+    /// Where the title starts, from the row's leading edge (the blob and the gap after it), for the
+    /// divider line under the row. Approximate at large text sizes, which is fine for a decoration.
+    static let titleInset: CGFloat = 50
 
     /// Idle Bloom ids for this row's blob, title and duration, stable per file.
     private var floatID: UInt64 {
@@ -42,14 +46,14 @@ struct RecordingRow: View {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(recording.displayTitle())
-                        .font(.fleeceLabel(.body, weight: isCurrent ? .bold : .medium))
+                        .font(.fleeceLabel(.callout, weight: isCurrent ? .bold : .medium))
                         .foregroundStyle(Color.fleeceInk)
                         .lineLimit(2)
                         .contentShape(Rectangle())
                         .onTapGesture(perform: onTitle)
                     if showDates, let secondary = recording.secondaryText() {
                         Text(secondary)
-                            .font(.subheadline)
+                            .font(.footnote)
                             .foregroundStyle(Color.fleeceSecondaryInk)
                     }
                     availabilityBadge
@@ -65,11 +69,11 @@ struct RecordingRow: View {
                 }
                 VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                     Text(durationText)
-                        .font(.fleeceLabel(.subheadline).monospacedDigit())
+                        .font(.fleeceLabel(.footnote).monospacedDigit())
                         .foregroundStyle(Color.fleeceInk)
                     if recording.fileSize > 0 {
                         Text(ByteCountFormatter.string(fromByteCount: recording.fileSize, countStyle: .file))
-                            .font(.caption)
+                            .font(.caption2)
                             .foregroundStyle(Color.fleeceSecondaryInk)
                     }
                 }
@@ -77,7 +81,8 @@ struct RecordingRow: View {
                 .dreamFloat(floatID &+ 3)
             }
         }
-        .padding(.vertical, 2)
+        .dreamWarp()
+        .padding(.vertical, 1)
         .contentShape(Rectangle())
         .onTapGesture(perform: onPlayPause)
         .accessibilityElement(children: .combine)

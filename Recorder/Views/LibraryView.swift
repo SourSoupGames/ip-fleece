@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Library tab (SPEC §1, DESIGN §6, mockup 02): "your sounds." with a count and two menus, month
-/// groups when sorted by date, compact rows, and the fleece player panel at the bottom.
+/// The Library tab (SPEC §1, DESIGN §6, new-mockups/4.png): "your sounds." with a count, title search and
+/// one options menu, month groups when sorted by date, compact rows inset from the edges (vines grow in
+/// the margins), and the fleece player panel at the bottom.
 struct LibraryView: View {
     let tabBar: FleeceTabBar
     @Environment(RecordingStore.self) private var store
@@ -19,6 +20,9 @@ struct LibraryView: View {
     @State private var renameText = ""
     @State private var lastTap: (id: UUID, date: Date)?
     @FocusState private var isRenameFocused: Bool
+    @State private var isSearching = false
+    @State private var searchText = ""
+    @FocusState private var isSearchFocused: Bool
     @State private var message: String?
     @State private var showRecentlyDeleted = false
     @State private var showFolderPicker = false
@@ -28,7 +32,7 @@ struct LibraryView: View {
     /// (DESIGN §6). Automatic track changes keep `isPlaying` true, so they don't reset it.
     private var bloomRuns: Bool {
         player.isPlaying && isTabVisible && scenePhase == .active && renameTarget == nil
-            && !showRecentlyDeleted && !showFolderPicker && message == nil
+            && !showRecentlyDeleted && !showFolderPicker && message == nil && !isSearchFocused
     }
 
     var body: some View {
@@ -47,10 +51,16 @@ struct LibraryView: View {
                     .foregroundStyle(Color.fleeceSecondaryInk)
                     .plainRow()
                 }
+                if isFiltering, visibleRecordings.isEmpty {
+                    Text("No titles match “\(searchText)”.")
+                        .font(.fleeceLabel(.subheadline))
+                        .foregroundStyle(Color.fleeceSecondaryInk)
+                        .plainRow(insets: EdgeInsets(top: 16, leading: 40, bottom: 8, trailing: 36))
+                }
                 ForEach(sections, id: \.id) { section in
                     Section {
                         if let title = section.title {
-                            monthHeader(title)
+                            monthHeader(title, showsGnome: section.id == sections.first?.id)
                         }
                         ForEach(section.items) { recording in
                             row(for: recording)
@@ -62,12 +72,12 @@ struct LibraryView: View {
             .scrollContentBackground(.hidden)
             // Rows fade out just above the player and tab bar instead of showing through the gaps
             // between the lobes; the margin lets the last row clear the fade.
-            .contentMargins(.bottom, 18, for: .scrollContent)
+            .contentMargins(.bottom, 10, for: .scrollContent)
             .mask {
                 VStack(spacing: 0) {
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 18)
+                        .frame(height: 22)
                 }
             }
             // Under the player and tab bar too: without this the NavigationStack's own black shows there.
@@ -106,7 +116,10 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 2) {
                     if player.current != nil {
+                        // The lobe zone overlaps the list a little, as in 4.png, so the resting panel
+                        // doesn't leave a band of empty space above it. Rows fade out before the lobes.
                         PlayerBar()
+                            .padding(.top, -14)
                     }
                     tabBar
                         .dreamFloat(40)
@@ -118,6 +131,10 @@ struct LibraryView: View {
                     .overlay { BloomTint() }
                     .ignoresSafeArea(edges: .top)
                     .frame(height: 0)
+            }
+            .overlay {
+                BloomForeground()
+                    .ignoresSafeArea()
             }
             .alert("Fleece", isPresented: isShowingMessage) {
                 Button("OK", role: .cancel) {}
@@ -157,9 +174,25 @@ struct LibraryView: View {
         var items: [Recording]
     }
 
+    private var isFiltering: Bool {
+        isSearching && !searchText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The recordings on screen, in the chosen order: all of them, or those whose title (or date line)
+    /// matches the search. Playback queues follow this list.
+    private var visibleRecordings: [Recording] {
+        let sorted = store.sorted(sortOrder)
+        guard isFiltering else { return sorted }
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        return sorted.filter {
+            $0.displayTitle().localizedStandardContains(query)
+                || ($0.secondaryText()?.localizedStandardContains(query) ?? false)
+        }
+    }
+
     /// Month sections when sorted by date (as in the design reference); one untitled section otherwise.
     private var sections: [LibrarySection] {
-        let sorted = store.sorted(sortOrder)
+        let sorted = visibleRecordings
         guard sortOrder.isByDate else {
             return sorted.isEmpty ? [] : [LibrarySection(id: "all", title: nil, items: sorted)]
         }
@@ -178,47 +211,118 @@ struct LibraryView: View {
         return result
     }
 
+    /// 4.png: the handwritten title with the count tucked under it, search and options at the top right.
     private var libraryHeader: some View {
         let count = store.recordings.count
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center, spacing: 0) {
-                HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 44)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 48)
+                    .dreamWarp()
                     .layoutPriority(1)
                     .dreamFloat(1)
-                Spacer(minLength: 4)
-                BloomGnome()
-                    .frame(width: 52, height: 56)
-                    .dreamFloat(5)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 4)
-                viewMenu
+                Spacer(minLength: 8)
+                // Without month headers the gnome has no line to stand on, so it waits up here.
+                if sections.first?.title == nil {
+                    bloomGnome
+                }
+                searchButton
                     .dreamFloat(2)
-                moreMenu
+                optionsMenu
                     .dreamFloat(3)
             }
             Text("\(count) little idea\(count == 1 ? "" : "s")")
                 .font(.fleeceLabel(.subheadline))
                 .foregroundStyle(Color.fleeceSecondaryInk)
+                .padding(.leading, 30)
                 .dreamFloat(4)
+            if isSearching {
+                searchField
+                    .padding(.top, 12)
+                    .padding(.trailing, 14)
+            }
         }
-        .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 4, trailing: 8))
+        .plainRow(insets: EdgeInsets(top: 4, leading: 26, bottom: 2, trailing: 12))
     }
 
-    private func monthHeader(_ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var bloomGnome: some View {
+        BloomGnome()
+            .frame(width: 50, height: 54)
+            .dreamFloat(5)
+            .accessibilityHidden(true)
+    }
+
+    /// Spaced capitals over a hand-drawn line; the bloom's gnome stands on the first one (4.png).
+    private func monthHeader(_ title: String, showsGnome: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased())
                 .font(.fleeceLabel(.footnote, weight: .semibold))
-                .tracking(0.6)
+                .tracking(1.8)
                 .foregroundStyle(Color.fleeceSecondaryInk)
             WobblyLine(seed: Seeded.seed(title))
-                .stroke(Color.fleeceDivider, lineWidth: 1)
+                .stroke(Color.fleeceDivider, lineWidth: 1.2)
                 .frame(height: 2)
                 .accessibilityHidden(true)
         }
+        .dreamWarp()
         .dreamFloat(Seeded.seed(title))
+        .overlay(alignment: .bottomTrailing) {
+            if showsGnome {
+                bloomGnome
+                    .padding(.trailing, 60)
+                    .offset(y: 1)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .plainRow(insets: EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+        .plainRow(insets: EdgeInsets(top: 14, leading: 40, bottom: 4, trailing: 30))
+    }
+
+    private var searchButton: some View {
+        Button {
+            if isSearching {
+                closeSearch()
+            } else {
+                isSearching = true
+            }
+        } label: {
+            menuLabel(isSearching ? "Close search" : "Search titles", systemImage: "magnifyingglass")
+        }
+        .buttonStyle(FleecePressStyle())
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Color.fleeceSecondaryInk)
+                .accessibilityHidden(true)
+            TextField("Search titles", text: $searchText)
+                .focused($isSearchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onAppear { isSearchFocused = true }
+            Button {
+                closeSearch()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(Color.fleeceSecondaryInk)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FleecePressStyle())
+            .accessibilityLabel("Close search")
+        }
+        .font(.fleeceLabel(.body))
+        .foregroundStyle(Color.fleeceInk)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(Color.fleeceRowHighlight, in: Capsule())
+    }
+
+    private func closeSearch() {
+        searchText = ""
+        isSearchFocused = false
+        isSearching = false
     }
 
     private func menuLabel(_ title: String, systemImage: String) -> some View {
@@ -230,16 +334,20 @@ struct LibraryView: View {
             .accessibilityLabel(title)
     }
 
-    private var viewMenu: some View {
+    /// Sorting and view options, storage location and Recently Deleted, in one menu (4.png's sliders).
+    private var optionsMenu: some View {
         Menu {
-            Picker("Sort by", selection: $sortOrder) {
-                ForEach(LibrarySortOrder.allCases) { order in
-                    Text(order.label).tag(order)
+            Section {
+                Picker("Sort by", selection: $sortOrder) {
+                    ForEach(LibrarySortOrder.allCases) { order in
+                        Text(order.label).tag(order)
+                    }
                 }
+                Toggle("Show dates", isOn: $showDates)
             }
-            Toggle("Show dates", isOn: $showDates)
+            storageAndDeletedItems
         } label: {
-            menuLabel("Sort and view options", systemImage: "line.3.horizontal.decrease")
+            menuLabel("Options, storage and Recently Deleted", systemImage: "slider.horizontal.3")
         }
     }
 
@@ -255,36 +363,33 @@ struct LibraryView: View {
     }
 
     /// Storage location and Recently Deleted.
-    private var moreMenu: some View {
-        Menu {
-            Section(locationDescription) {
+    @ViewBuilder
+    private var storageAndDeletedItems: some View {
+        Section(locationDescription) {
+            Button {
+                showFolderPicker = true
+            } label: {
+                Label(storage.hasExternalPreference ? "Choose Another Folder…" : "Choose Folder…",
+                      systemImage: "folder.badge.plus")
+            }
+            if storage.hasExternalPreference {
                 Button {
-                    showFolderPicker = true
-                } label: {
-                    Label(storage.hasExternalPreference ? "Choose Another Folder…" : "Choose Folder…",
-                          systemImage: "folder.badge.plus")
-                }
-                if storage.hasExternalPreference {
-                    Button {
-                        storage.useLocal()
-                        Task {
-                            await store.clearPendingTransfers()
-                            await store.refresh()
-                        }
-                    } label: {
-                        Label("Use On My iPhone", systemImage: "iphone")
+                    storage.useLocal()
+                    Task {
+                        await store.clearPendingTransfers()
+                        await store.refresh()
                     }
-                }
-            }
-            Section {
-                Button {
-                    showRecentlyDeleted = true
                 } label: {
-                    Label("Recently Deleted", systemImage: "trash")
+                    Label("Use On My iPhone", systemImage: "iphone")
                 }
             }
-        } label: {
-            menuLabel("Storage and Recently Deleted", systemImage: "ellipsis")
+        }
+        Section {
+            Button {
+                showRecentlyDeleted = true
+            } label: {
+                Label("Recently Deleted", systemImage: "trash")
+            }
         }
     }
 
@@ -406,13 +511,24 @@ struct LibraryView: View {
                 playRow(for: recording)
             }
         }
+        // A hand-drawn line under the title and numbers, a little askew (4.png), in place of the
+        // system separator. It sprouts leaves as the Idle Bloom matures.
+        .overlay(alignment: .bottom) {
+            VineDivider(seed: Seeded.seed(recording.filename))
+                .frame(height: 14)
+                .padding(.leading, RecordingRow.titleInset)
+                .padding(.trailing, -10)
+                .offset(y: 7 + 7)
+                .accessibilityHidden(true)
+        }
         .listRowBackground(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(isCurrent ? Color.fleeceRowHighlight : Color.clear)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 2)
         )
-        .listRowSeparatorTint(Color.fleeceDivider)
-        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 7, leading: 38, bottom: 7, trailing: 36))
     }
 
     private func playRow(for recording: Recording) -> some View {
@@ -507,8 +623,8 @@ struct LibraryView: View {
     }
 
     private func play(_ recording: Recording) {
-        // The queue follows the sort order the user is looking at (SPEC §8).
-        let items = store.sorted(sortOrder).map {
+        // The queue follows the list the user is looking at: its sort order and any search (SPEC §8).
+        let items = visibleRecordings.map {
             PlaybackItem(id: $0.id, url: $0.url, title: $0.displayTitle())
         }
         player.play(PlaybackItem(id: recording.id, url: recording.url, title: recording.displayTitle()), in: items)

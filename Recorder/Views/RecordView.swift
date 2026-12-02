@@ -112,6 +112,7 @@ struct RecordView: View {
         .background {
             Color.fleeceBackground
                 .overlay(Color(uiColor: Palette.buttercup).opacity(0.1 * RecordingGrowth.warmth(growth)))
+                .overlay { RecorderVignette(level: growth) }
                 .animation(growthAnimation, value: growth)
                 .ignoresSafeArea()
         }

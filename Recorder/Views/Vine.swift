@@ -1,134 +1,205 @@
 import SwiftUI
 import UIKit
 
-/// A hand-drawn stem that grows along an authored curve, unfurling leaves as it passes them (DESIGN §6:
-/// vines grow, not fade in). Points are in 0...1 of the canvas, so one composition fits any screen.
-/// Drawn in the line style of the environment references: a quick doubled pen stroke, almond leaves
-/// with a midrib, the odd bud.
+/// The botanical sprites cut from the user's asset sheet (`tools/cut_botany.py`, new-mockups/assets.png).
+/// Leaves are stored with the stem on the left and the tip pointing right.
+enum Botany {
+    static let leaves = ["leaf-sage", "leaf-round", "leaf-sage", "leaf-round", "leaf-gold"]
+    static let flowers = ["flower-white", "flower-red", "flower-yellow"]
+
+    private static let names = [
+        "leaf-sage", "leaf-round", "leaf-gold", "leaf-rust", "leaf-oak", "sprout",
+        "flower-white", "flower-yellow", "flower-red", "flower-tulip", "berries-yellow", "berries-red",
+        "mushroom-big", "mushroom-orange", "mushroom-pair", "mushroom-yellow", "mushroom-red", "mushroom-tan",
+        "grass-small", "grass-mid", "grass-wide", "grass-tall", "sprig", "grass-moss",
+        "moss-big", "moss-small", "pebbles",
+    ]
+
+    /// Each sprite with its size in points, loaded once. A missing file just isn't drawn.
+    private static let sprites: [String: (image: Image, size: CGSize)] = {
+        var result: [String: (Image, CGSize)] = [:]
+        for name in names {
+            if let image = UIImage(named: "botany-\(name)") {
+                result[name] = (Image(uiImage: image), image.size)
+            }
+        }
+        return result
+    }()
+
+    /// Draws sprite `name` `width` points wide, with `anchor` (a point of the sprite, 0...1) placed at
+    /// `point` and the sprite turned `angle` radians about it.
+    static func draw(_ name: String, in graphics: inout GraphicsContext, at point: CGPoint, width: CGFloat,
+                     angle: CGFloat = 0, anchor: UnitPoint = .bottom, opacity: Double = 1) {
+        guard width > 0.5, opacity > 0.01, let sprite = sprites[name], sprite.size.width > 0 else { return }
+        let height = width * sprite.size.height / sprite.size.width
+        var context = graphics
+        context.translateBy(x: point.x, y: point.y)
+        if angle != 0 { context.rotate(by: .radians(Double(angle))) }
+        context.opacity *= opacity
+        context.draw(sprite.image, in: CGRect(x: -anchor.x * width, y: -anchor.y * height, width: width, height: height))
+    }
+}
+
+/// A hand-drawn stem that grows along an authored curve, unfurling sprite leaves and opening flowers as
+/// it passes them (DESIGN §6: vines grow, not fade in). Points are in 0...1 of the canvas, so one
+/// composition fits any screen. The stem tapers from its root like the sheet's ink vines.
 struct Vine {
     var points: [CGPoint]
     /// The share of the overall growth that passes before this vine starts (later vines are branches).
     var delay: Double = 0
     /// Where leaves sit along the vine, 0...1; they alternate sides.
     var leaves: [Double] = []
-    /// A small bud at the tip once fully grown: orange or cream.
-    var bud: UIColor?
+    /// Where small flowers open along the vine, 0...1.
+    var blossoms: [Double] = []
+    /// A flower sprite at the tip once fully grown.
+    var bud: String?
     var width: CGFloat = 2.2
-    var colour: Color = Vine.stem
-
-    static let stem = Color(uiColor: UIColor(rgb: 0x9DB08F))
-    static let ink = Color(uiColor: UIColor(rgb: 0x1F2D28))
-    static let leafColours = [UIColor(rgb: 0xADBBA4), UIColor(rgb: 0x8FA383), UIColor(rgb: 0x7C9572)].map { Color(uiColor: $0) }
+    /// Leaf length in points (they vary a little around it).
+    var leafSize: CGFloat = 15
 
     /// `growth` is 0...1 for the whole composition.
-    func draw(_ graphics: inout GraphicsContext, size: CGSize, growth: Double) {
+    func draw(_ graphics: inout GraphicsContext, size: CGSize, growth: Double, stem: Color) {
         let local = min(max((growth - delay) / max(1 - delay, 0.01), 0), 1)
         guard local > 0, points.count > 1 else { return }
         var path = Path()
         path.addSmoothCurve(through: points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
-        let grown = path.trimmedPath(from: 0, to: local)
-        graphics.stroke(grown, with: .color(colour.opacity(0.85)),
-                        style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-        // A thinner second pass a hair off the first, like a quick pen sketch.
-        graphics.stroke(grown.offsetBy(dx: 0.9, dy: -0.7), with: .color(colour.opacity(0.45)),
-                        style: StrokeStyle(lineWidth: width * 0.45, lineCap: .round))
+        // Tapered: thinner passes run further out, so the root is thickest.
+        for (reach, scale) in [(1.0, 0.5), (0.65, 0.78), (0.3, 1.0)] {
+            let grown = path.trimmedPath(from: 0, to: local * reach)
+            graphics.stroke(grown, with: .color(stem),
+                            style: StrokeStyle(lineWidth: width * scale, lineCap: .round, lineJoin: .round))
+        }
+        // Points may start a little off screen (negative), so shift before converting.
+        let seed = UInt64(points.count) &* 13 &+ UInt64(max(0, (points[0].x + 1) * 1000)) &* 7
         for (index, at) in leaves.enumerated() {
             let unfurl = min(max((local - at) / 0.1, 0), 1)
-            guard unfurl > 0, let base = path.trimmedPath(from: 0, to: at).currentPoint else { continue }
-            let behind = path.trimmedPath(from: 0, to: max(0.001, at - 0.015)).currentPoint ?? base
-            let along = atan2(base.y - behind.y, base.x - behind.x)
+            guard unfurl > 0, let hit = Self.point(on: path, at: at) else { continue }
+            let (base, along) = hit
             let side: CGFloat = index % 2 == 0 ? 1 : -1
-            // Leaf sizes vary along the vine, so it doesn't look stamped.
-            let size = 10 + 9 * Seeded.unit(UInt64(index) &* 97 &+ UInt64(points.count) &* 13)
-            Self.leaf(&graphics, at: base, angle: along + side * 0.95, length: size * CGFloat(unfurl),
-                      colour: Self.leafColours[index % Self.leafColours.count])
+            // Sizes and kinds vary along the vine, so it doesn't look stamped.
+            let length = leafSize * (0.75 + 0.5 * Seeded.unit(seed &+ UInt64(index) &* 97))
+            Botany.draw(Botany.leaves[(index + Int(seed % 3)) % Botany.leaves.count], in: &graphics, at: base,
+                        width: length * CGFloat(unfurl), angle: along + side * 0.85, anchor: UnitPoint(x: 0.02, y: 0.5))
         }
-        if let bud, local > 0.95, let tip = grown.currentPoint {
-            Self.flower(&graphics, at: tip, radius: 5 * CGFloat((local - 0.95) / 0.05), petals: Color(uiColor: bud))
+        for (index, at) in blossoms.enumerated() {
+            let open = min(max((local - at - 0.04) / 0.08, 0), 1)
+            guard open > 0, let centre = Self.point(on: path, at: at)?.0 else { continue }
+            Botany.draw(Botany.flowers[(index + Int(seed % 2)) % Botany.flowers.count], in: &graphics, at: centre,
+                        width: leafSize * 0.75 * CGFloat(open), anchor: .center)
+        }
+        if let bud, local > 0.95, let tip = path.trimmedPath(from: 0, to: local).currentPoint {
+            Botany.draw(bud, in: &graphics, at: tip, width: leafSize * CGFloat((local - 0.95) / 0.05), anchor: .center)
         }
     }
 
-    /// A little five-petal flower with a buttercup middle.
-    static func flower(_ graphics: inout GraphicsContext, at centre: CGPoint, radius: CGFloat, petals: Color) {
-        guard radius > 0.5 else { return }
-        for petal in 0..<5 {
-            let angle = CGFloat(petal) / 5 * 2 * .pi + 0.3
-            let p = CGPoint(x: centre.x + cos(angle) * radius * 0.62, y: centre.y + sin(angle) * radius * 0.62)
-            let r = radius * 0.48
-            let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            graphics.fill(Path(ellipseIn: rect), with: .color(petals))
-            graphics.stroke(Path(ellipseIn: rect), with: .color(ink.opacity(0.25)), lineWidth: 0.6)
-        }
-        let middle = radius * 0.34
-        graphics.fill(Path(ellipseIn: CGRect(x: centre.x - middle, y: centre.y - middle, width: middle * 2, height: middle * 2)),
-                      with: .color(Color(uiColor: Palette.buttercup)))
+    /// The point `at` (0...1) along `path` and the direction of travel there.
+    private static func point(on path: Path, at: Double) -> (CGPoint, CGFloat)? {
+        guard let point = path.trimmedPath(from: 0, to: at).currentPoint else { return nil }
+        let behind = path.trimmedPath(from: 0, to: max(0.001, at - 0.015)).currentPoint ?? point
+        return (point, atan2(point.y - behind.y, point.x - behind.x))
     }
 
-    /// An almond leaf from `base`, pointing along `angle`, with a midrib and a faint outline.
-    static func leaf(_ graphics: inout GraphicsContext, at base: CGPoint, angle: CGFloat, length: CGFloat, colour: Color) {
-        guard length > 0.5 else { return }
-        var leaf = Path()
-        leaf.move(to: .zero)
-        leaf.addQuadCurve(to: CGPoint(x: length, y: 0), control: CGPoint(x: length * 0.45, y: -length * 0.46))
-        leaf.addQuadCurve(to: .zero, control: CGPoint(x: length * 0.55, y: length * 0.4))
-        let place = CGAffineTransform(translationX: base.x, y: base.y).rotated(by: angle)
-        let placed = leaf.applying(place)
-        graphics.fill(placed, with: .color(colour.opacity(0.92)))
-        graphics.stroke(placed, with: .color(ink.opacity(0.3)), lineWidth: 0.7)
-        var rib = Path()
-        rib.move(to: CGPoint(x: length * 0.08, y: 0))
-        rib.addLine(to: CGPoint(x: length * 0.78, y: 0))
-        graphics.stroke(rib.applying(place), with: .color(ink.opacity(0.35)), lineWidth: 0.8)
-    }
-
-    /// The Library's overgrowth, in whole-screen coordinates (status bar to home indicator): vines climb
-    /// the margins, hang from the top, cross the middle behind the rows, and rise out of the player. Later
-    /// ones (bigger `delay`) are the branches that fill in as the bloom matures.
+    /// The Library's overgrowth (new-mockups/4.png), in whole-screen coordinates (status bar to home
+    /// indicator): vines climb both margins, hang from the top, run along under the header, and rise
+    /// behind the player. Later ones (bigger `delay`) are the branches that fill in as the bloom matures.
     static let library: [Vine] = {
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         return [
-            // The margins.
-            Vine(points: [p(-0.02, 0.62), p(0.035, 0.55), p(0.015, 0.47), p(0.05, 0.39), p(0.02, 0.31),
-                          p(0.045, 0.24), p(0.085, 0.215), p(0.09, 0.25), p(0.065, 0.26)],
-                 leaves: [0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.8], bud: Palette.orange),
-            Vine(points: [p(1.02, 0.15), p(0.965, 0.2), p(0.985, 0.28), p(0.955, 0.35), p(0.98, 0.43),
-                          p(0.95, 0.49), p(0.915, 0.505), p(0.91, 0.47), p(0.935, 0.46)],
-                 delay: 0.05, leaves: [0.12, 0.26, 0.4, 0.54, 0.66, 0.78], bud: Palette.paper),
-            // Rising out of the player.
-            Vine(points: [p(0.13, 0.64), p(0.16, 0.58), p(0.12, 0.52), p(0.17, 0.47), p(0.21, 0.45),
-                          p(0.2, 0.48)],
-                 delay: 0.12, leaves: [0.15, 0.35, 0.55, 0.75], bud: Palette.buttercup, width: 1.9),
-            Vine(points: [p(0.86, 0.64), p(0.82, 0.58), p(0.86, 0.52), p(0.81, 0.46), p(0.84, 0.41),
-                          p(0.8, 0.39), p(0.79, 0.42)],
-                 delay: 0.2, leaves: [0.14, 0.3, 0.46, 0.62, 0.78], bud: Palette.orange, width: 1.9),
-            Vine(points: [p(0.47, 0.64), p(0.5, 0.59), p(0.46, 0.55), p(0.5, 0.52), p(0.53, 0.53)],
-                 delay: 0.32, leaves: [0.25, 0.55, 0.8], bud: Palette.paper, width: 1.6),
-            // Hanging from the top.
-            Vine(points: [p(0.52, 0.06), p(0.5, 0.11), p(0.54, 0.16), p(0.51, 0.22), p(0.55, 0.27),
-                          p(0.58, 0.28), p(0.57, 0.25)],
-                 delay: 0.22, leaves: [0.15, 0.32, 0.5, 0.66, 0.82], bud: Palette.paper, width: 1.8),
-            Vine(points: [p(0.74, 0.06), p(0.76, 0.1), p(0.72, 0.14), p(0.75, 0.19), p(0.72, 0.21)],
-                 delay: 0.36, leaves: [0.2, 0.45, 0.7], bud: Palette.orange, width: 1.6),
-            Vine(points: [p(0.28, 0.06), p(0.26, 0.09), p(0.3, 0.12), p(0.27, 0.15)],
-                 delay: 0.5, leaves: [0.3, 0.65], width: 1.4),
-            // Across the middle, behind the rows.
-            Vine(points: [p(-0.02, 0.36), p(0.1, 0.33), p(0.2, 0.36), p(0.3, 0.32), p(0.4, 0.35),
-                          p(0.46, 0.32), p(0.45, 0.29), p(0.42, 0.3)],
-                 delay: 0.42, leaves: [0.12, 0.26, 0.4, 0.55, 0.7, 0.84], bud: Palette.buttercup, width: 1.7),
-            Vine(points: [p(1.02, 0.56), p(0.9, 0.53), p(0.8, 0.56), p(0.7, 0.52), p(0.62, 0.55),
-                          p(0.58, 0.52), p(0.6, 0.49)],
-                 delay: 0.5, leaves: [0.12, 0.28, 0.44, 0.6, 0.76], bud: Palette.orange, width: 1.7),
-            Vine(points: [p(1.02, 0.3), p(0.92, 0.27), p(0.84, 0.3), p(0.76, 0.27), p(0.72, 0.3), p(0.74, 0.33)],
-                 delay: 0.62, leaves: [0.2, 0.42, 0.64, 0.84], bud: Palette.paper, width: 1.5),
-            // Small curls and tendrils off the bigger vines.
-            Vine(points: [p(0.05, 0.47), p(0.1, 0.45), p(0.13, 0.47), p(0.115, 0.5)],
-                 delay: 0.7, leaves: [0.5], width: 1.2),
-            Vine(points: [p(0.955, 0.35), p(0.9, 0.37), p(0.88, 0.4), p(0.9, 0.42)],
-                 delay: 0.72, leaves: [0.45], bud: Palette.buttercup, width: 1.2),
-            Vine(points: [p(0.3, 0.32), p(0.32, 0.27), p(0.36, 0.26), p(0.35, 0.29)],
-                 delay: 0.78, leaves: [0.5], bud: Palette.orange, width: 1.2),
-            Vine(points: [p(0.7, 0.52), p(0.68, 0.47), p(0.64, 0.46), p(0.65, 0.49)],
-                 delay: 0.82, leaves: [0.5], width: 1.2),
+            // The left margin, climbing from behind the player to the top.
+            Vine(points: [p(0.02, 0.86), p(0.05, 0.78), p(0.025, 0.7), p(0.06, 0.61), p(0.03, 0.52),
+                          p(0.065, 0.43), p(0.035, 0.34), p(0.06, 0.25), p(0.03, 0.16), p(0.06, 0.08), p(0.04, 0.02)],
+                 leaves: [0.06, 0.13, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.77, 0.86, 0.94],
+                 blossoms: [0.33, 0.72], width: 2.4),
+            // The right margin, hanging from the top corner down to the player.
+            Vine(points: [p(0.99, -0.01), p(0.955, 0.08), p(0.975, 0.17), p(0.945, 0.27), p(0.97, 0.37),
+                          p(0.94, 0.47), p(0.965, 0.57), p(0.94, 0.67), p(0.96, 0.76), p(0.945, 0.84)],
+                 delay: 0.04, leaves: [0.07, 0.15, 0.24, 0.33, 0.42, 0.5, 0.59, 0.68, 0.77, 0.86, 0.95],
+                 blossoms: [0.28, 0.62], bud: "flower-red", width: 2.4),
+            // Under the header, from the right edge towards the gnome.
+            Vine(points: [p(1.02, 0.15), p(0.9, 0.175), p(0.78, 0.165), p(0.66, 0.18), p(0.56, 0.172)],
+                 delay: 0.18, leaves: [0.15, 0.35, 0.55, 0.78], bud: "flower-red", width: 1.8, leafSize: 13),
+            // Hanging from the top, beside the title.
+            Vine(points: [p(0.4, -0.01), p(0.42, 0.04), p(0.39, 0.08), p(0.43, 0.115), p(0.41, 0.13)],
+                 delay: 0.25, leaves: [0.25, 0.5, 0.75], width: 1.6, leafSize: 12),
+            // Rising behind the player at both ends.
+            Vine(points: [p(0.06, 1.0), p(0.12, 0.93), p(0.1, 0.87), p(0.16, 0.83), p(0.22, 0.84)],
+                 delay: 0.2, leaves: [0.2, 0.45, 0.7, 0.9], blossoms: [0.6], width: 2, leafSize: 14),
+            Vine(points: [p(0.95, 1.0), p(0.88, 0.94), p(0.9, 0.88), p(0.84, 0.85), p(0.79, 0.86)],
+                 delay: 0.3, leaves: [0.2, 0.45, 0.7, 0.9], bud: "flower-white", width: 2, leafSize: 14),
+            // Curls off the margins, reaching into the gaps between rows.
+            Vine(points: [p(0.05, 0.43), p(0.11, 0.41), p(0.16, 0.43), p(0.15, 0.46)],
+                 delay: 0.5, leaves: [0.35, 0.7], bud: "flower-white", width: 1.3, leafSize: 11),
+            Vine(points: [p(0.95, 0.27), p(0.89, 0.25), p(0.85, 0.27), p(0.86, 0.3)],
+                 delay: 0.55, leaves: [0.4, 0.75], bud: "flower-yellow", width: 1.3, leafSize: 11),
+            Vine(points: [p(0.045, 0.66), p(0.1, 0.64), p(0.13, 0.67), p(0.11, 0.69)],
+                 delay: 0.65, leaves: [0.5], bud: "flower-red", width: 1.2, leafSize: 10),
+            Vine(points: [p(0.955, 0.57), p(0.9, 0.55), p(0.87, 0.58), p(0.89, 0.6)],
+                 delay: 0.7, leaves: [0.5], bud: "flower-white", width: 1.2, leafSize: 10),
         ]
     }()
+}
+
+/// The hand-drawn line under a Library row (new-mockups/4.png): a little askew, and as the Idle Bloom
+/// matures some of them sprout a short sprig with leaves and maybe a flower, so the vines seem to
+/// follow the gaps between recordings. Decoration only.
+struct VineDivider: View {
+    let seed: UInt64
+    @Environment(IdleBloom.self) private var bloom: IdleBloom?
+
+    var body: some View {
+        let grown = bloom?.grown ?? 0
+        Sprouting(seed: seed, growth: grown)
+            .animation(.easeInOut(duration: 1.6), value: grown)
+            .allowsHitTesting(false)
+    }
+
+    private struct Sprouting: View, Animatable {
+        let seed: UInt64
+        var growth: Double
+
+        var animatableData: Double {
+            get { growth }
+            set { growth = newValue }
+        }
+
+        var body: some View {
+            Canvas { graphics, size in
+                let mid = size.height / 2
+                let tilt = (Seeded.unit(seed) - 0.5) * 5
+                let count = max(2, Int(size.width / 26))
+                let line = (0...count).map { index -> CGPoint in
+                    let t = CGFloat(index) / CGFloat(count)
+                    return CGPoint(x: size.width * t, y: mid + tilt * (t - 0.5) + (Seeded.unit(seed &+ UInt64(index) &+ 5) - 0.5) * 1.4)
+                }
+                var path = Path()
+                path.addSmoothCurve(through: line)
+                graphics.stroke(path, with: .color(Color.fleeceDivider), lineWidth: 1)
+                // About two rows in three grow a sprig, each at its own point in the bloom.
+                guard growth > 0, Seeded.unit(seed &+ 1) < 0.66 else { return }
+                let start = 0.3 + 0.35 * Double(Seeded.unit(seed &+ 2))
+                let local = IdleBloom.stage(growth, from: start, to: start + 0.3)
+                guard local > 0 else { return }
+                let at = 0.2 + 0.6 * Seeded.unit(seed &+ 3)
+                let root = CGPoint(x: size.width * at, y: mid + tilt * (at - 0.5))
+                let reach = (Seeded.unit(seed &+ 4) < 0.5 ? -1 : 1) * 34 * CGFloat(local)
+                var sprig = Path()
+                sprig.move(to: root)
+                sprig.addQuadCurve(to: CGPoint(x: root.x + reach, y: root.y - 6 * CGFloat(local)),
+                                   control: CGPoint(x: root.x + reach * 0.5, y: root.y + 3))
+                graphics.stroke(sprig, with: .color(Color(uiColor: UIColor(rgb: 0x8FAA7E))),
+                                style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                let tip = sprig.currentPoint ?? root
+                let away: CGFloat = reach < 0 ? .pi : 0
+                Botany.draw("leaf-sage", in: &graphics, at: CGPoint(x: root.x + reach * 0.45, y: root.y + 1),
+                            width: 12 * CGFloat(local), angle: away - 0.9 * (reach < 0 ? -1 : 1), anchor: UnitPoint(x: 0.02, y: 0.5))
+                Botany.draw("leaf-round", in: &graphics, at: CGPoint(x: root.x + reach * 0.75, y: root.y - 2),
+                            width: 10 * CGFloat(local), angle: away + 0.7 * (reach < 0 ? -1 : 1), anchor: UnitPoint(x: 0.02, y: 0.5))
+                if Seeded.unit(seed &+ 6) < 0.6 {
+                    let flower = Botany.flowers[Int(Seeded.unit(seed &+ 7) * 3) % 3]
+                    Botany.draw(flower, in: &graphics, at: tip, width: 11 * CGFloat(IdleBloom.stage(local, from: 0.6, to: 1)),
+                                anchor: .center)
+                }
+            }
+        }
+    }
 }

@@ -232,10 +232,26 @@ struct FleecePanelFill: View {
                     Gradient(colors: [Color.black.opacity(0.1), .clear]),
                     center: CGPoint(x: panel.minX + panel.width * 0.1, y: panel.maxY),
                     startRadius: 0, endRadius: panel.width * 0.6))
+                // Volume, like stuffed fleece (2.png): a soft shade inside the lower edges and a warm rim
+                // inside the upper ones, each from a blurred copy of the silhouette shifted the other way.
+                fabric.drawLayer { shade in
+                    shade.fill(everything, with: .color(.black.opacity(0.24)))
+                    shade.blendMode = .destinationOut
+                    shade.addFilter(.blur(radius: 14))
+                    shade.translateBy(x: 4, y: -12)
+                    shade.fill(blobs, with: .color(.white))
+                }
+                fabric.drawLayer { rim in
+                    rim.fill(everything, with: .color(Color(uiColor: Palette.paper).opacity(0.3)))
+                    rim.blendMode = .destinationOut
+                    rim.addFilter(.blur(radius: 9))
+                    rim.translateBy(x: -2, y: 8)
+                    rim.fill(blobs, with: .color(.white))
+                }
                 if let fleece = Self.fleece {
                     var nap = fabric
                     nap.blendMode = .softLight
-                    nap.opacity = 0.65
+                    nap.opacity = 0.8
                     nap.fill(everything, with: .tiledImage(fleece))
                 }
                 // Keep the fabric only inside the melted silhouette. Filters apply in reverse order of

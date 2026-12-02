@@ -99,3 +99,16 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] **Idle Bloom floating:** after ~45 s of untouched playback, things drift only a short way (at most about a thumb's width), slowly, as if underwater. They nudge rather than bounce, barely rotate, and never leave the screen or go under the status bar or home indicator.
 - [ ] Tilting the phone makes things lean late and gently, never jump. A quick jolt does almost nothing.
 - [ ] A tap brings everything back smoothly and quickly with no big bounce, and the tap still works.
+
+## Fleece iteration 3, library fixes and steps 4–6 (v0.20)
+- [ ] **Library layout (vs 4.png):** smaller row text, rows about 50 pt apart, content inset from both edges, hand-drawn slightly askew lines under each row, spaced "DECEMBER 2026" over its line, "N little ideas" tucked under the title. Magnifier and sliders icons at the top right.
+- [ ] **Options (sliders):** sort, Show dates, storage folder, Use On My iPhone and Recently Deleted all still work from the one menu.
+- [ ] **Search:** the magnifier opens a field, typing filters by title, × closes and clears it. Playing from a filtered list queues only the matches. No matches shows a short note.
+- [ ] **Player (vs 4.png):** "NOW PLAYING" with the title, toggles beside it, scrubber and times, then previous/play/next centred. The resting lobes sit just under the last row with no big empty band.
+- [ ] **Fleece material (vs 2.png):** curly, even pile you can see up close, a plump look (lighter rim on top edges, soft shade low down), no cloudy stone look. Labels stay readable.
+- [ ] **Golden bloom:** over ~2 minutes of untouched playback the page warms from forest to butter yellow, top right first. Sun glow and slow rays from the top right corner. Pollen glints, now and then one flares, and it shifts gently when you tilt the phone.
+- [ ] **Distortion:** later in the bloom, row text, the title and month headers waver gently like heat haze. Taps still land on the right row.
+- [ ] **Vines:** vines with the sheet's leaves and flowers grow up both margins, along under the header, from the top and from behind the player. Row lines sprout little sprigs and flowers. Big soft leaves creep over the bottom corners at the end. A tap or an automatic track change behaves as before (touch settles, track change doesn't).
+- [ ] **Recorder garden:** during a long take the gnome's patch fills with the sheet's grass, moss, flowers, berries and mushrooms. Grass sways late in the take.
+- [ ] **Recorder vignette:** a soft green edge, vines with leaves and flowers creeping up both sides, along the top right and down the top left corner, along the bottom under the tab bar, little mushrooms in the bottom corners, and a warm glow behind the gnome. Nothing covers the timer, buttons or title. Saving shrinks it all away.
+- [ ] Reduce Motion / Low Power Mode: no waver, rays stay still, no pollen or floating. Scrolling and recording stay smooth.

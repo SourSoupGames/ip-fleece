@@ -33,10 +33,11 @@ Two tabs, **Record** and **Library**. Switching tabs never interrupts recording 
 - Each row shows the display name, duration and size, with the date as secondary text when "Show dates" is on. Unnamed recordings always show their date as the title. Dates show to the minute on a 24-hour clock in every locale.
 - Tapping a row that isn't the active recording plays it from the start and makes it active. On the active row, the play button (or anywhere outside the title) pauses and resumes; tapping its **title** opens an inline rename and doesn't change playback. A title tap within about 0.5 s of starting playback is ignored, so a double-tap doesn't open rename. Play/pause is also in the player bar. Rename, share and delete are also in a context menu or swipe actions.
 - Sort options: date (newest/oldest), name, duration, size. The default is newest first.
-- Delete moves the file into **Recently Deleted** (no confirmation, because it can be undone). A toolbar button at the top right of the Library opens it. There the user selects recordings, then restores them or deletes them permanently; permanent deletion needs a confirmation. Recently Deleted is never emptied automatically. Never delete an active recording or a recovery file through an ordinary library action.
+- Title search: a magnifier at the top right opens a field that filters the list by title (and date line) as you type. Closing it clears the filter.
+- Delete moves the file into **Recently Deleted** (no confirmation, because it can be undone). The options menu at the top right of the Library opens it. There the user selects recordings, then restores them or deletes them permanently; permanent deletion needs a confirmation. Recently Deleted is never emptied automatically. Never delete an active recording or a recovery file through an ordinary library action.
 - Pull to refresh, plus automatic refresh on returning to the foreground and after record, rename, delete and transfer.
 - Files the user copies into the folder with the Files app appear after a refresh. That is the only "import" route in v1.
-- A toolbar menu shows the current storage location, lets the user choose a folder, and offers a return to local storage.
+- The same options menu (sort, Show dates, storage, Recently Deleted) shows the current storage location, lets the user choose a folder, and offers a return to local storage.
 - A persistent player bar shows the title, play/pause, previous/next, elapsed/total time, a scrubber, and the shuffle, repeat and continuous toggles.
 
 ### Persisted preferences (`@AppStorage`)
@@ -171,7 +172,7 @@ One `AudioSessionManager` owns the session. Recording and playback are mutually 
 ## 8. Playback queue
 `PlaybackQueue` is pure logic with no AVFoundation. It is unit-tested, and its randomness is injectable.
 
-- Selecting a recording builds a queue from the current library snapshot. With shuffle off it follows the current sort order, starting at the selected item.
+- Selecting a recording builds a queue from the current library snapshot, as shown: the current sort order and, while searching, only the matching recordings. With shuffle off it starts at the selected item.
 - **Continuous off:** stop at the end of the track (unless repeat-one is on). Next and Previous still work.
 - **Continuous on:** auto-advance until the queue is exhausted.
 - **Shuffle:** a random permutation, with the current track first. Nothing repeats within a cycle. Turning shuffle on also turns continuous on. Turning continuous off also turns shuffle off.
@@ -204,4 +205,5 @@ In-app file import, transcription and AI, editing or trimming, multitrack record
 | Recently Deleted instead of a confirmed direct delete | Audio is irreplaceable. A two-step delete (select, delete, confirm) in a separate screen, with restore, is safer than one confirmation. Nothing is purged automatically. |
 | `AVAudioPlayer` + own queue | Simplest option that meets the requirements. Use `AVQueuePlayer` or `AVAudioEngine` only if this demonstrably fails. |
 | No separate level meter on Record | The user preferred the mockup's panel: the waveform shows level, with a short status line instead. Stereo/mono is still in the debug readout. |
+| Title search in the Library | Requested by the user with the 4.png mockup (iteration 3). The queue follows the filtered list, since that's what's on screen. |
 | Fixed look per screen | Record Daylight, Library Nightfall, as in the mockups, rather than following the system appearance. |

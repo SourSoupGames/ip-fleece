@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The persistent player (SPEC §1, DESIGN §6): a fleece panel whose top edge swells into the
-/// waveform, with a full-width title, a seek control, and the transport flanked by the
-/// continuous/shuffle/repeat toggles (compact, DESIGN §6).
+/// The persistent player (SPEC §1, DESIGN §6, new-mockups/4.png): a fleece panel whose top edge swells
+/// into the waveform. "Now playing" and the title with the continuous/shuffle/repeat toggles beside
+/// them, a seek control, then previous, play/pause and next in the middle.
 struct PlayerBar: View {
     @Environment(PlaybackEngine.self) private var player
     @Environment(\.scenePhase) private var scenePhase
@@ -13,7 +13,7 @@ struct PlayerBar: View {
     /// The latest output levels, read about 20 times a second while playing on screen.
     @State private var levels: (left: Double, right: Double) = (0, 0)
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
-    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 50
 
     /// Room above the panel content for the lobes.
     static let lobeHeight: CGFloat = 40
@@ -30,25 +30,41 @@ struct PlayerBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(player.current?.title ?? "")
-                .font(.fleeceLabel(.title3, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(alignment: .center, spacing: 0) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("NOW PLAYING")
+                        .font(.fleeceLabel(.caption2, weight: .semibold))
+                        .tracking(1.6)
+                        .accessibilityHidden(true)
+                    Text(player.current?.title ?? "")
+                        .font(.fleeceLabel(.headline, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
                 .dreamFloat(10)
+                if !typeSize.isAccessibilitySize {
+                    continuousButton
+                    shuffleButton
+                    repeatButton
+                }
+            }
             // Redrawn every display frame while playing, so progress moves fluidly. Only this subview
             // redraws; advancing and stopping never depend on it.
             TimelineView(.animation(paused: !player.isPlaying || dragPosition != nil || !isOnScreen)) { _ in
                 progress(position: player.position)
             }
+            // The toggles' row runs closer to the right edge; the scrubber matches the left margin.
+            .padding(.trailing, 10)
             .dreamFloat(17)
             transport
         }
         .foregroundStyle(palette.text)
-        .padding(.horizontal, 18)
-        .padding(.top, Self.lobeHeight)
-        .padding(.bottom, 6)
+        .padding(.leading, 22)
+        .padding(.trailing, 12)
+        .padding(.top, Self.lobeHeight - 2)
+        .padding(.bottom, 8)
         .background(
             LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
                 .dreamFloat(18, solid: false)
@@ -107,9 +123,9 @@ struct PlayerBar: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.fleeceLabel(.body, weight: .semibold))
+                .font(.fleeceLabel(.subheadline, weight: .semibold))
                 .foregroundStyle(isOn ? palette.controlGlyph : palette.text)
-                .frame(width: 44, height: 44)
+                .frame(width: 42, height: 44)
                 .background {
                     if isOn {
                         BlobShape(seed: seed)
@@ -147,8 +163,8 @@ struct PlayerBar: View {
 
     // MARK: - Transport
 
-    /// Previous, play/pause and next in the middle, the mode toggles at either end. At accessibility text
-    /// sizes the toggles get their own row.
+    /// Previous, play/pause and next in the middle (the toggles sit beside the title). At accessibility
+    /// text sizes the toggles get their own row here instead.
     @ViewBuilder
     private var transport: some View {
         if typeSize.isAccessibilitySize {
@@ -162,21 +178,13 @@ struct PlayerBar: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            HStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    continuousButton
-                    shuffleButton
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                skipAndPlay
-                repeatButton
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            skipAndPlay
+                .frame(maxWidth: .infinity)
         }
     }
 
     private var skipAndPlay: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 30) {
             Button {
                 player.previous()
             } label: {
