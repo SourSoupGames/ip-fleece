@@ -35,13 +35,13 @@ struct PlayerBar: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
-                .dreamFloat(10, reach: 0.8)
+                .dreamFloat(10)
             // Redrawn every display frame while playing, so progress moves fluidly. Only this subview
             // redraws; advancing and stopping never depend on it.
             TimelineView(.animation(paused: !player.isPlaying || dragPosition != nil || !isOnScreen)) { _ in
                 progress(position: player.position)
             }
-            .dreamFloat(17, reach: 0.35)
+            .dreamFloat(17)
             transport
         }
         .foregroundStyle(palette.text)
@@ -50,7 +50,7 @@ struct PlayerBar: View {
         .padding(.bottom, 10)
         .background(
             LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
-                .dreamFloat(18, reach: 0.2)
+                .dreamFloat(18, solid: false)
         )
         .padding(.horizontal, 12)
         .task(id: player.isPlaying && isOnScreen) {

@@ -100,7 +100,8 @@ struct FleecePanelShape: Shape {
 
     static func head(for lobe: Lobe, lobeHeight: CGFloat) -> Head {
         let swell = min(max(lobe.height, 0), 1)
-        let radius = max(1, min(lobe.halfWidth * (0.4 + 0.28 * swell), lobeHeight * 0.42))
+        // Heads swell a lot with the sound, so the motion reads clearly.
+        let radius = max(1, min(lobe.halfWidth * (0.32 + 0.45 * swell), lobeHeight * 0.44))
         let rest = -radius * 0.8
         let lift = rest + swell * (lobeHeight - radius - rest)
         let neck = min(max(radius * 0.55, melt * 1.3), radius)

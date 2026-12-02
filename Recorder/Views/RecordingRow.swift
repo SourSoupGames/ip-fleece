@@ -21,6 +21,11 @@ struct RecordingRow: View {
     @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 44
     @State private var blobTaps = 0
 
+    /// Idle Bloom ids for this row's blob, title and duration, stable per file.
+    private var floatID: UInt64 {
+        Seeded.seed(recording.filename) &* 4
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             playBlob
@@ -29,6 +34,7 @@ struct RecordingRow: View {
                     blobTaps += 1
                     onPlayPause()
                 }
+                .dreamFloat(floatID &+ 1)
             // At accessibility text sizes the duration goes under the title instead of squeezing it.
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -53,6 +59,7 @@ struct RecordingRow: View {
                             .foregroundStyle(Color.fleeceWarning)
                     }
                 }
+                .dreamFloat(floatID &+ 2)
                 if !typeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
                 }
@@ -67,6 +74,7 @@ struct RecordingRow: View {
                     }
                 }
                 .accessibilityHidden(true)
+                .dreamFloat(floatID &+ 3)
             }
         }
         .padding(.vertical, 6)

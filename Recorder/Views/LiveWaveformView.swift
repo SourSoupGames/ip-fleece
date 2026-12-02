@@ -40,8 +40,8 @@ final class BlobSimulator {
     /// voice or instrument fills the zone.
     static func height(forMeter level: Double) -> Double {
         guard level.isFinite else { return 0 }
-        let lifted = min(max((level - 0.4) / 0.55, 0), 1)
-        return pow(lifted, 1.3)
+        let lifted = min(max((level - 0.3) / 0.62, 0), 1)
+        return pow(lifted, 1.1)
     }
 
     /// Advances the springs to `time`. `input` nil means silence, so the lobes settle to rest.
@@ -57,11 +57,12 @@ final class BlobSimulator {
         guard dt > 0 else { return }
         clock += dt
         // Stiff and a little bouncy for distinct peaks; critically damped under Reduce Motion.
-        let stiffness = 110.0
-        let damping = reduceMotion ? 2 * stiffness.squareRoot() : 9.0
+        let stiffness = 180.0
+        let damping = reduceMotion ? 2 * stiffness.squareRoot() : 11.0
         for index in lobes.indices {
             if clock >= nextShareChange[index] {
-                shareTargets[index] = 0.25 + 0.75 * random()
+                // The middle lobe keeps a big share, so it's nearly always the tallest.
+                shareTargets[index] = index == Self.lobeCount / 2 ? 0.7 + 0.3 * random() : 0.25 + 0.6 * random()
                 nextShareChange[index] = clock + 0.25 + 0.4 * random()
             }
             shares[index] += (shareTargets[index] - shares[index]) * min(1, dt * 8)
@@ -103,12 +104,11 @@ final class BlobSimulator {
         let speed: Double = 0.3 + 0.3 * Double(Seeded.unit(seed &+ 11))
         let phase: Double = 6 * Double(Seeded.unit(seed &+ 13))
         let wander: CGFloat = reduceMotion ? 0 : CGFloat(sin(clock * speed + phase))
-        let centre: CGFloat = spacing * (CGFloat(index) + 0.5)
-        let offset: CGFloat = spacing * (Seeded.unit(seed &+ 5) - 0.5) * 0.3
-        let x: CGFloat = centre + offset + spacing * 0.08 * wander
+        // Uneven places and sizes, so the row of lobes looks grown rather than spaced out evenly.
+        let x: CGFloat = spacing * CGFloat(Self.lobeCount) * Self.places[index] + spacing * 0.12 * wander
 
         let swell: Double = min(max(state.height, 0), 1)
-        let baseWidth: CGFloat = spacing * (0.52 + 0.14 * Seeded.unit(seed &+ 7))
+        let baseWidth: CGFloat = spacing * 0.5 * Self.sizes[index]
         let stretch: CGFloat = CGFloat(0.9 + 0.3 * swell)
         // Heads splay outwards from the middle, so neighbouring necks never lean into each other.
         let lean: CGFloat = (CGFloat(index) - CGFloat(Self.lobeCount - 1) / 2) * 0.35 + 0.15 * (Seeded.unit(seed &+ 17) - 0.5)
@@ -117,6 +117,10 @@ final class BlobSimulator {
 
     // MARK: - Helpers
 
+    /// Where each lobe sits across the panel (0...1) and how broad it is: authored, not evenly spaced.
+    private static let places: [CGFloat] = [0.085, 0.3, 0.51, 0.7, 0.9]
+    private static let sizes: [CGFloat] = [0.78, 1.05, 1.35, 0.88, 0.72]
+
     /// Outer lobes hear the sound a moment later, so it spreads out from the middle.
     static func delay(_ index: Int) -> TimeInterval {
         abs(Double(index) - Double(lobeCount - 1) / 2) * 0.05
@@ -124,7 +128,7 @@ final class BlobSimulator {
 
     /// Fixed per-lobe size: largest in the middle, smaller towards the edges.
     static func weight(_ index: Int) -> Double {
-        1 - 0.26 * abs(Double(index) - Double(lobeCount - 1) / 2)
+        1 - 0.3 * abs(Double(index) - Double(lobeCount - 1) / 2)
     }
 
     private func level(at time: TimeInterval, forLobe index: Int) -> Double {

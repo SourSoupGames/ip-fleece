@@ -10,6 +10,8 @@ struct LibraryView: View {
     @Environment(StorageSettings.self) private var storage
     @Environment(\.isTabVisible) private var isTabVisible
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(MotionSource.self) private var motion
     @AppStorage("sortOrder") private var sortOrder: LibrarySortOrder = .newest
     @AppStorage("showDates") private var showDates = true
 
@@ -58,9 +60,19 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Under the player and tab bar too: without this the NavigationStack's own black shows there.
             .background {
                 Color.fleeceBackground
                     .overlay { BloomBackdrop() }
+                    .background {
+                        // The screen, in global coordinates: the floating things' walls.
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { bloom.bounds = proxy.frame(in: .global) }
+                                .onChange(of: proxy.frame(in: .global)) { _, frame in bloom.bounds = frame }
+                        }
+                    }
+                    .ignoresSafeArea()
             }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
@@ -87,7 +99,7 @@ struct LibraryView: View {
                         PlayerBar()
                     }
                     tabBar
-                        .dreamFloat(40, reach: 0.5)
+                        .dreamFloat(40)
                 }
             }
             // With the navigation bar hidden, rows would scroll under the clock: cover the status bar.
@@ -115,7 +127,11 @@ struct LibraryView: View {
                 store.loadsAllMetadata = sortOrder == .duration
             }
             .onChange(of: bloomRuns, initial: true) {
+                bloom.motion = motion
                 bloom.setRunning(bloomRuns)
+            }
+            .onChange(of: reduceMotion, initial: true) {
+                bloom.reduceMotion = reduceMotion
             }
             // Any touch (tap, scroll, scrub, swipe, menu) settles the bloom; the touch itself still works.
             .background(TouchObserver { bloom.touched() })
@@ -161,7 +177,7 @@ struct LibraryView: View {
                 Spacer(minLength: 4)
                 BloomGnome()
                     .frame(width: 52, height: 56)
-                    .dreamFloat(5, reach: 0.7)
+                    .dreamFloat(5)
                     .accessibilityHidden(true)
                 Spacer(minLength: 4)
                 viewMenu
@@ -172,7 +188,7 @@ struct LibraryView: View {
             Text("\(count) little idea\(count == 1 ? "" : "s")")
                 .font(.fleeceLabel(.subheadline))
                 .foregroundStyle(Color.fleeceSecondaryInk)
-                .dreamFloat(4, reach: 0.6)
+                .dreamFloat(4)
         }
         .padding(.top, 8)
         .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 10, trailing: 8))
@@ -189,6 +205,7 @@ struct LibraryView: View {
                 .frame(height: 2)
                 .accessibilityHidden(true)
         }
+        .dreamFloat(Seeded.seed(title))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .plainRow(insets: EdgeInsets(top: 18, leading: 20, bottom: 4, trailing: 20))

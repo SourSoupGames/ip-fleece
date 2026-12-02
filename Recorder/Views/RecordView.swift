@@ -78,6 +78,18 @@ struct RecordView: View {
             // overlaps the timer or the controls.
             GnomeArt(number: gnome)
                 .frame(maxWidth: .infinity, maxHeight: 300, alignment: .bottom)
+                // Tap the gnome for a different one.
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    gnome = GnomeArt.random(excluding: gnome)
+                }
+                .accessibilityElement()
+                .accessibilityLabel("Gnome")
+                .accessibilityHint("Shows a different gnome")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                    gnome = GnomeArt.random(excluding: gnome)
+                }
                 .layoutPriority(-1)
                 .padding(.horizontal, 56)
                 // Full width, with its ground at the gnome's feet.

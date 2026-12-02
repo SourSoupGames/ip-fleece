@@ -3,35 +3,50 @@ import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
 /// Idle Bloom (DESIGN §6): while music plays on the visible Library and nobody touches the screen, the page
-/// slowly wakes up. It brightens, pollen drifts, vines grow in from the edges, a gnome turns up, and the
-/// controls float off in low gravity. Any touch springs them home and lets the growth settle, while the
-/// touch still does its normal job.
+/// slowly wakes up. It brightens, pollen drifts, vines grow over the page, a gnome turns up, and every
+/// icon, label and title floats off in low gravity, bumping into each other and sliding as the phone
+/// tilts. Any touch springs them home and lets the growth settle, while the touch still does its job.
 ///
-/// One clock for everything: the bloom's level is derived from how long the current undisturbed listen
-/// has lasted, so there are no per-vine or per-leaf timers. Automatic track changes don't touch it;
-/// pausing, leaving the page, opening a sheet or renaming does (`setRunning`). Visual only: it never
-/// talks to the player.
+/// One clock drives the growth: the level comes from how long the current undisturbed listen has lasted,
+/// with no per-vine or per-leaf timers. Floating is a small physics world stepped by one display link,
+/// and it only runs while something is adrift. Automatic track changes don't touch it; pausing, leaving
+/// the page, opening a sheet or renaming does (`setRunning`). Visual only: it never talks to the player.
 @Observable @MainActor
 final class IdleBloom {
     /// When the current undisturbed listen began; nil while not blooming.
     private(set) var start: Date?
     /// Drawing continues a moment after the bloom stops, while it settles.
     private(set) var showing = false
-    /// True while the controls are adrift; false springs them home.
-    private(set) var floating = false
-    /// Bumped every few seconds while floating, so the controls drift somewhere new.
-    private(set) var wander = 0
     private(set) var gnomeShown = false
     /// A new gnome for each bloom.
     private(set) var gnome = GnomeArt.random(excluding: nil)
     private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// Where each floating thing is right now. Only displaced ones are listed.
+    private(set) var placements: [UInt64: Placement] = [:]
+
+    /// Set by the Library: the screen in global coordinates (the walls), Reduce Motion, and the motion
+    /// source for tilt.
+    @ObservationIgnored var bounds: CGRect = .zero
+    @ObservationIgnored var reduceMotion = false
+    @ObservationIgnored weak var motion: MotionSource?
+
     /// The level when the last settle began, fading out over `settleDuration`.
     @ObservationIgnored private var carry: (level: Double, at: Date) = (0, .distantPast)
+    @ObservationIgnored private var recallUntil: Date = .distantPast
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var hider: Task<Void, Never>?
+    @ObservationIgnored private var bodies: [UInt64: Body] = [:]
+    @ObservationIgnored private var frames: FrameTicker?
+    @ObservationIgnored private var usingMotion = false
+    /// The phone's resting gravity, followed slowly, so only a change of tilt pushes things around.
+    @ObservationIgnored private var restingGravity: CGVector?
 
-    static let wanderInterval: TimeInterval = 3.2
     static let settleDuration: TimeInterval = 1.2
+
+    struct Placement: Equatable {
+        var offset: CGSize
+        var angle: Double
+    }
 
     // MARK: - Timing (tune here)
 
@@ -42,7 +57,7 @@ final class IdleBloom {
     }
 
     /// Eases `level` in over the slice `lower...upper`, so effects arrive in turn: tint and pollen
-    /// first, then vines, then floating controls and the gnome.
+    /// first, then vines, then floating and the gnome.
     nonisolated static func stage(_ level: Double, from lower: Double, to upper: Double) -> Double {
         smooth((level - lower) / (upper - lower))
     }
@@ -66,9 +81,10 @@ final class IdleBloom {
         start.map { Self.level(elapsed: date.timeIntervalSince($0)) } ?? 0
     }
 
-    /// How far the controls may float, 0...1. Low Power Mode keeps them still.
-    func drift(at date: Date) -> Double {
-        lowPower ? 0 : Self.stage(freshLevel(at: date), from: 0.3, to: 1)
+    /// How free the floating things are, 0 (held at home) ... 1 (adrift).
+    private func drift(at date: Date) -> Double {
+        guard !lowPower, !reduceMotion, date >= recallUntil else { return 0 }
+        return Self.stage(freshLevel(at: date), from: 0.22, to: 0.85)
     }
 
     func setRunning(_ running: Bool) {
@@ -96,7 +112,7 @@ final class IdleBloom {
         }
     }
 
-    /// A touch anywhere: springs the controls home, lets the growth settle, and starts a fresh idle period.
+    /// A touch anywhere: springs everything home, lets the growth settle, and starts a fresh idle period.
     func touched() {
         guard start != nil else { return }
         settle()
@@ -106,70 +122,290 @@ final class IdleBloom {
     private func settle() {
         let now = Date()
         carry = (level(at: now), now)
-        floating = false
+        recallUntil = now.addingTimeInterval(Self.settleDuration)
         gnomeShown = false
     }
 
+    /// Once a second: Low Power Mode, the gnome, and whether the physics needs to run.
     private func startTicker() {
         ticker?.cancel()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .seconds(Self.wanderInterval))
+                    try await Task.sleep(for: .seconds(1))
                 } catch {
                     return
                 }
                 guard let self else { return }
                 self.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
                 let now = Date()
-                if self.drift(at: now) > 0.01 {
-                    self.floating = true
-                    self.wander += 1
-                }
                 let grown = self.freshLevel(at: now) >= Self.gnomeLevel
                 if grown != self.gnomeShown { self.gnomeShown = grown }
+                if self.drift(at: now) > 0 { self.startPhysics() }
             }
         }
     }
+
+    // MARK: - Floating bodies
+
+    /// A floating thing: where it sits in the layout (global coordinates) and how far it has drifted.
+    private struct Body {
+        var home: CGRect
+        var solid: Bool
+        var offset = CGVector.zero
+        var velocity = CGVector.zero
+        var angle = 0.0
+        var spin = 0.0
+    }
+
+    func setHome(_ id: UInt64, _ frame: CGRect, solid: Bool) {
+        if bodies[id] == nil {
+            bodies[id] = Body(home: frame, solid: solid)
+        } else {
+            bodies[id]?.home = frame
+        }
+    }
+
+    func remove(_ id: UInt64) {
+        bodies[id] = nil
+        if placements[id] != nil { placements[id] = nil }
+    }
+
+    private func startPhysics() {
+        guard frames == nil else { return }
+        let ticker = FrameTicker { [weak self] dt in self?.step(dt: dt) }
+        frames = ticker
+        ticker.start()
+        if let motion, !usingMotion {
+            motion.start()
+            usingMotion = true
+        }
+    }
+
+    private func stopPhysics() {
+        frames?.stop()
+        frames = nil
+        restingGravity = nil
+        if usingMotion {
+            motion?.stop()
+            usingMotion = false
+        }
+    }
+
+    /// One frame of low gravity. Each body is tethered home by a spring that slackens as the bloom
+    /// matures, wanders on a slow private breeze, slides with the phone's tilt, bounces off the screen
+    /// edges and is pushed apart from the others (axis-aligned boxes: cheap, and good enough for drifting).
+    /// During a recall the tether is stiff and bouncy and nothing collides, so everything springs home.
+    private func step(dt rawDt: Double) {
+        let dt = min(max(rawDt, 0), 1.0 / 30)
+        guard dt > 0 else { return }
+        let now = Date()
+        let drift = drift(at: now)
+        let recalling = drift == 0
+        let time = CACurrentMediaTime()
+        let tilt = tiltForce(dt: dt)
+
+        let stiffness = recalling ? 150 : 36 * pow(1 - drift, 2) + 0.25
+        let damping = recalling ? 2 * stiffness.squareRoot() * 0.28 : 0.9
+        let ids = Array(bodies.keys)
+        for id in ids {
+            guard var body = bodies[id] else { continue }
+            let seed = id &* 0x2545_F491
+            let p = (0..<5).map { Double(Seeded.unit(seed &+ UInt64($0))) * 6.28 }
+            let breeze = CGVector(dx: 26 * (sin(time * 0.31 + p[0]) + 0.6 * sin(time * 0.71 + p[1])),
+                                  dy: 26 * (cos(time * 0.27 + p[2]) + 0.6 * cos(time * 0.63 + p[3])))
+            var ax = -stiffness * body.offset.dx - damping * body.velocity.dx
+            var ay = -stiffness * body.offset.dy - damping * body.velocity.dy
+            if body.solid {
+                ax += (breeze.dx + tilt.dx) * drift
+                ay += (breeze.dy + tilt.dy) * drift
+            }
+            body.velocity.dx += ax * dt
+            body.velocity.dy += ay * dt
+            let speed = (body.velocity.dx * body.velocity.dx + body.velocity.dy * body.velocity.dy).squareRoot()
+            if speed > 170 {
+                body.velocity.dx *= 170 / speed
+                body.velocity.dy *= 170 / speed
+            }
+            body.offset.dx += body.velocity.dx * dt
+            body.offset.dy += body.velocity.dy * dt
+            // A lazy tumble, capped; snaps upright with the same bounce on recall.
+            let twist = recalling ? 150.0 : 5.0
+            body.spin += (-twist * body.angle - (recalling ? 7 : 1.2) * body.spin + 10 * drift * sin(time * 0.4 + p[4])) * dt
+            body.angle = min(max(body.angle + body.spin * dt, -28), 28)
+            bodies[id] = body
+        }
+        if !recalling {
+            collide(ids, drift: drift)
+        }
+
+        var next: [UInt64: Placement] = [:]
+        var resting = true
+        for (id, body) in bodies {
+            let moving = abs(body.offset.dx) > 0.2 || abs(body.offset.dy) > 0.2 || abs(body.angle) > 0.1
+                || abs(body.velocity.dx) > 1 || abs(body.velocity.dy) > 1
+            guard moving else { continue }
+            resting = false
+            next[id] = Placement(offset: CGSize(width: body.offset.dx, height: body.offset.dy), angle: body.angle)
+        }
+        if next != placements { placements = next }
+        if resting && recalling {
+            for id in ids { bodies[id]?.offset = .zero; bodies[id]?.velocity = .zero; bodies[id]?.angle = 0; bodies[id]?.spin = 0 }
+            stopPhysics()
+        }
+    }
+
+    /// Pushes overlapping bodies apart along the shallower axis and trades some of their velocity, and
+    /// keeps every body on screen.
+    private func collide(_ ids: [UInt64], drift: Double) {
+        let solid = ids.filter { bodies[$0]?.solid == true }
+        var rects = solid.map { id -> CGRect in
+            guard let body = bodies[id] else { return .null }
+            return body.home.offsetBy(dx: body.offset.dx, dy: body.offset.dy).insetBy(dx: 3, dy: 3)
+        }
+        let restitution = 0.55
+        for i in solid.indices {
+            for j in solid.indices where j > i {
+                let overlap = rects[i].intersection(rects[j])
+                guard !overlap.isNull, overlap.width > 0, overlap.height > 0,
+                      var a = bodies[solid[i]], var b = bodies[solid[j]] else { continue }
+                // Heavier (bigger) things move less.
+                let massA = max(rects[i].width * rects[i].height, 1).squareRoot()
+                let massB = max(rects[j].width * rects[j].height, 1).squareRoot()
+                let shareA = massB / (massA + massB), shareB = massA / (massA + massB)
+                if overlap.width < overlap.height {
+                    let direction: CGFloat = rects[i].midX < rects[j].midX ? -1 : 1
+                    a.offset.dx += direction * overlap.width * shareA
+                    b.offset.dx -= direction * overlap.width * shareB
+                    let closing = (a.velocity.dx - b.velocity.dx) * direction
+                    if closing < 0 {
+                        let impulse = -(1 + restitution) * closing
+                        a.velocity.dx += direction * impulse * shareA
+                        b.velocity.dx -= direction * impulse * shareB
+                    }
+                } else {
+                    let direction: CGFloat = rects[i].midY < rects[j].midY ? -1 : 1
+                    a.offset.dy += direction * overlap.height * shareA
+                    b.offset.dy -= direction * overlap.height * shareB
+                    let closing = (a.velocity.dy - b.velocity.dy) * direction
+                    if closing < 0 {
+                        let impulse = -(1 + restitution) * closing
+                        a.velocity.dy += direction * impulse * shareA
+                        b.velocity.dy -= direction * impulse * shareB
+                    }
+                }
+                bodies[solid[i]] = a
+                bodies[solid[j]] = b
+                rects[i] = a.home.offsetBy(dx: a.offset.dx, dy: a.offset.dy).insetBy(dx: 3, dy: 3)
+                rects[j] = b.home.offsetBy(dx: b.offset.dx, dy: b.offset.dy).insetBy(dx: 3, dy: 3)
+            }
+        }
+        // The walls: the screen, a little inset.
+        guard !bounds.isEmpty else { return }
+        let walls = bounds.insetBy(dx: 4, dy: 24)
+        for id in solid {
+            guard var body = bodies[id] else { continue }
+            let rect = body.home.offsetBy(dx: body.offset.dx, dy: body.offset.dy)
+            if rect.minX < walls.minX {
+                body.offset.dx += walls.minX - rect.minX
+                body.velocity.dx = abs(body.velocity.dx) * restitution
+            } else if rect.maxX > walls.maxX, rect.width < walls.width {
+                body.offset.dx -= rect.maxX - walls.maxX
+                body.velocity.dx = -abs(body.velocity.dx) * restitution
+            }
+            if rect.minY < walls.minY {
+                body.offset.dy += walls.minY - rect.minY
+                body.velocity.dy = abs(body.velocity.dy) * restitution
+            } else if rect.maxY > walls.maxY {
+                body.offset.dy -= rect.maxY - walls.maxY
+                body.velocity.dy = -abs(body.velocity.dy) * restitution
+            }
+            bodies[id] = body
+        }
+    }
+
+    /// Tilting the phone away from how it's being held slides things that way (screen points per second²).
+    private func tiltForce(dt: Double) -> CGVector {
+        guard let gravity = motion?.latest?.gravity else { return .zero }
+        let now = CGVector(dx: gravity.x, dy: -gravity.y)
+        var rest = restingGravity ?? now
+        let follow = min(1, dt / 5)
+        rest.dx += (now.dx - rest.dx) * follow
+        rest.dy += (now.dy - rest.dy) * follow
+        restingGravity = rest
+        return CGVector(dx: (now.dx - rest.dx) * 320, dy: (now.dy - rest.dy) * 320)
+    }
 }
 
-// MARK: - Floating controls
+/// Calls back once per display frame with the time since the last one. Retains its target until
+/// stopped, as CADisplayLink does.
+@MainActor
+private final class FrameTicker: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+    private let onFrame: @MainActor (Double) -> Void
+
+    init(onFrame: @escaping @MainActor (Double) -> Void) {
+        self.onFrame = onFrame
+    }
+
+    func start() {
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        last = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let dt = last.map { link.timestamp - $0 } ?? 1.0 / 60
+        last = link.timestamp
+        onFrame(dt)
+    }
+}
+
+// MARK: - Floating things
 
 extension View {
-    /// Lets this control float in the Idle Bloom's low gravity, if there is one. `reach` scales how far.
-    /// The control really moves, so its hit area moves with it.
-    func dreamFloat(_ id: UInt64, reach: CGFloat = 1) -> some View {
-        modifier(DreamFloat(id: id, reach: reach))
+    /// Lets this view float in the Idle Bloom's low gravity, if there is one. It really moves, so its hit
+    /// area moves with it. `solid` things drift and collide; others only bob along (a backdrop).
+    func dreamFloat(_ id: UInt64, solid: Bool = true) -> some View {
+        modifier(DreamFloat(id: id, solid: solid))
     }
 }
 
 private struct DreamFloat: ViewModifier {
     let id: UInt64
-    let reach: CGFloat
+    let solid: Bool
     @Environment(IdleBloom.self) private var bloom: IdleBloom?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        let place = placement
-        let floating = bloom?.floating ?? false
-        // Drifting is slow and floaty; going home is a quick bounce. Only the float animates.
-        content.animation(floating ? .easeInOut(duration: IdleBloom.wanderInterval * 1.15)
-                                   : .spring(response: 0.5, dampingFraction: 0.5)) { view in
-            view
-                .rotationEffect(.degrees(place.angle))
-                .offset(x: place.x, y: place.y)
+        if let bloom {
+            let place = bloom.placements[id]
+            content
+                .rotationEffect(.degrees(place?.angle ?? 0))
+                .offset(place?.offset ?? .zero)
+                // Measured outside the offset, so this is where the view lives in the layout: its home.
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { bloom.setHome(id, proxy.frame(in: .global), solid: solid) }
+                            .onChange(of: proxy.frame(in: .global)) { _, frame in
+                                bloom.setHome(id, frame, solid: solid)
+                            }
+                            .onDisappear { bloom.remove(id) }
+                    }
+                }
+        } else {
+            content
         }
-    }
-
-    private var placement: (x: CGFloat, y: CGFloat, angle: Double) {
-        guard let bloom, bloom.floating, !reduceMotion else { return (0, 0, 0) }
-        let amount = CGFloat(bloom.drift(at: .now)) * reach
-        let seed = id &* 0x9E37_79B9 &+ UInt64(bloom.wander) &* 7919
-        // Mostly upwards, like things lifting off in low gravity.
-        let x = (Seeded.unit(seed) - 0.5) * 2 * 48 * amount
-        let y = (12 - 100 * Seeded.unit(seed &+ 1)) * amount
-        let angle = Double((Seeded.unit(seed &+ 2) - 0.5) * 18 * amount)
-        return (x, y, angle)
     }
 }
 
@@ -224,8 +460,8 @@ final class TouchSpy: UIGestureRecognizer {
 
 // MARK: - The bloom itself
 
-/// The brightening, vines and pollen behind the Library's list. Draws only while the bloom shows: up to
-/// 30 frames a second, 2 in Low Power Mode. Never hit-testable.
+/// The brightening, vines and pollen behind the whole Library, player area included. Draws only while
+/// the bloom shows: up to 30 frames a second, 2 in Low Power Mode. Never hit-testable.
 struct BloomBackdrop: View {
     @Environment(IdleBloom.self) private var bloom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -237,8 +473,9 @@ struct BloomBackdrop: View {
             let pollen = reduceMotion || bloom.lowPower ? 0 : IdleBloom.stage(level, from: 0.05, to: 0.35)
             Canvas { graphics, size in
                 guard level > 0.001 else { return }
-                BloomTint.draw(&graphics, size: size, level: level)
-                let growth = IdleBloom.stage(level, from: 0.18, to: 0.92)
+                BloomTint.drawWash(&graphics, size: size, level: level)
+                Self.drawGlow(&graphics, size: size, level: level)
+                let growth = IdleBloom.stage(level, from: 0.15, to: 0.95)
                 for vine in Vine.library {
                     vine.draw(&graphics, size: size, growth: growth)
                 }
@@ -251,21 +488,46 @@ struct BloomBackdrop: View {
         .accessibilityHidden(true)
     }
 
-    /// Soft dots rising slowly with a sideways sway; positions follow from the time, no stored state.
+    /// Soft pools of light: sage on the left, warm buttercup lower right. Kept below the status bar strip.
+    private static func drawGlow(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
+        let pools: [(UIColor, CGPoint, CGFloat, Double)] = [
+            (Palette.sage, CGPoint(x: 0.18, y: 0.4), 0.62, 0.2),
+            (Palette.buttercup, CGPoint(x: 0.8, y: 0.55), 0.6, 0.17),
+            (Palette.sage, CGPoint(x: 0.62, y: 0.3), 0.45, 0.1),
+        ]
+        for (colour, centre, radius, strength) in pools {
+            graphics.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
+                Gradient(colors: [Color(uiColor: colour).opacity(strength * level), .clear]),
+                center: CGPoint(x: centre.x * size.width, y: centre.y * size.height),
+                startRadius: 0, endRadius: radius * size.width))
+        }
+    }
+
+    /// Glowing motes rising with a lazy sway, in three depths: nearer ones are bigger, brighter and
+    /// quicker. Each fades in low and out high, so none pops in. Positions follow from the time alone.
     private static func drawPollen(_ graphics: inout GraphicsContext, size: CGSize, amount: Double, time: TimeInterval) {
-        let span = size.height + 40
-        for index in 0..<22 {
+        let span = size.height + 60
+        let colours = [Palette.buttercup, Palette.paper, UIColor(rgb: 0xF2A65A)]
+        for index in 0..<34 {
             let seed = UInt64(index) &* 977 &+ 31
-            let speed = 7 + 9 * Double(Seeded.unit(seed))
-            let rise = (Double(Seeded.unit(seed &+ 2)) * span - time * speed).truncatingRemainder(dividingBy: span)
-            let y = CGFloat(rise < 0 ? rise + span : rise) - 20
-            let sway = sin(time * (0.4 + 0.3 * Double(Seeded.unit(seed &+ 3))) + Double(index))
-            let x = Seeded.unit(seed &+ 1) * size.width + CGFloat(sway) * 14
-            let radius = 1.4 + 2 * Seeded.unit(seed &+ 4)
-            let twinkle = 0.65 + 0.35 * sin(time * 1.3 + Double(index) * 2.1)
-            let colour = index % 3 == 0 ? Palette.paper : Palette.buttercup
+            let depth = 0.35 + 0.65 * Double(Seeded.unit(seed))
+            let speed = 5 + 13 * depth
+            let travelled = Double(Seeded.unit(seed &+ 2)) * span + time * speed
+            let cycle = travelled.truncatingRemainder(dividingBy: span) / span
+            let y = size.height + 30 - CGFloat(cycle) * span
+            let sway = sin(time * (0.25 + 0.3 * Double(Seeded.unit(seed &+ 3))) + Double(index) * 1.7)
+            let x = Seeded.unit(seed &+ 1) * size.width + CGFloat(sway * 22 * depth)
+            let radius = CGFloat(1 + 2.6 * depth)
+            let life = sin(Double.pi * cycle)
+            let twinkle = 0.75 + 0.25 * sin(time * (1 + depth) + Double(index) * 2.1)
+            let alpha = amount * life * twinkle * (0.3 + 0.55 * depth)
+            let colour = Color(uiColor: colours[index % colours.count])
+            let halo = radius * 3.4
+            graphics.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
+                          with: .radialGradient(Gradient(colors: [colour.opacity(alpha * 0.45), .clear]),
+                                                center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
             graphics.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
-                          with: .color(Color(uiColor: colour).opacity(amount * twinkle * (0.35 + 0.4 * Double(Seeded.unit(seed &+ 5))))))
+                          with: .color(colour.opacity(alpha)))
         }
     }
 }
@@ -278,23 +540,19 @@ struct BloomTint: View {
         TimelineView(.animation(minimumInterval: 0.25, paused: !bloom.showing)) { context in
             let level = bloom.level(at: context.date)
             Canvas { graphics, size in
-                Self.draw(&graphics, size: size, level: level)
+                Self.drawWash(&graphics, size: size, level: level)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    /// Nightfall forest eases towards moss, within comfortable low-light limits (paper text stays above
-    /// 4.5:1), with a faint warm glow low on the page (never near the top, so the status bar strip
-    /// matches).
-    static func draw(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
+    /// Nightfall forest lifts towards a lighter moss, within comfortable low-light limits: paper text
+    /// stays above 4.5:1 at full bloom.
+    static func drawWash(_ graphics: inout GraphicsContext, size: CGSize, level: Double) {
         guard level > 0.001 else { return }
-        let rect = CGRect(origin: .zero, size: size)
-        graphics.fill(Path(rect), with: .color(Color(uiColor: Palette.moss).opacity(0.4 * level)))
-        graphics.fill(Path(rect), with: .radialGradient(
-            Gradient(colors: [Color(uiColor: Palette.buttercup).opacity(0.13 * level), .clear]),
-            center: CGPoint(x: size.width * 0.7, y: size.height * 0.62), startRadius: 0, endRadius: size.width * 0.6))
+        graphics.fill(Path(CGRect(origin: .zero, size: size)),
+                      with: .color(Color(uiColor: UIColor(rgb: 0x6E8A73)).opacity(0.55 * level)))
     }
 }
 
