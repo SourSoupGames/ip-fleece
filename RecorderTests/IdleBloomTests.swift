@@ -16,6 +16,16 @@ final class IdleBloomTests: XCTestCase {
         }
     }
 
+    /// Floating things roam further as the bloom matures, and the leash only pulls once they pass it.
+    func testLeashHoldsThingsNearHome() {
+        XCTAssertLessThan(IdleBloom.reach(drift: 0), IdleBloom.reach(drift: 1))
+        XCTAssertLessThanOrEqual(IdleBloom.reach(drift: 5), 70, "never roams more than a short way")
+        XCTAssertEqual(IdleBloom.leash(CGVector(dx: 10, dy: 0), reach: 20), .zero)
+        let pull = IdleBloom.leash(CGVector(dx: 0, dy: 50), reach: 20)
+        XCTAssertEqual(pull.dx, 0)
+        XCTAssertLessThan(pull.dy, 0, "pulls back towards home")
+    }
+
     func testStagesArriveInTurn() {
         XCTAssertEqual(IdleBloom.stage(0.2, from: 0.3, to: 1), 0)
         XCTAssertEqual(IdleBloom.stage(1, from: 0.3, to: 1), 1)

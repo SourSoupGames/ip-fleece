@@ -63,9 +63,10 @@ struct WobblyLine: Shape {
     }
 }
 
-/// The fleece panel (DESIGN §7) before it's melted: the panel body plus, for each lobe, a round head on
-/// a neck. `FleecePanelFill` blurs this and cuts it at half opacity (metaballs), so heads, necks and
-/// panel merge into one soft silhouette with narrow necks, like attached lava-lamp blobs.
+/// The fleece panel (DESIGN §7) before it's melted: the panel body plus, for each lobe, a broad low
+/// shoulder, a curving waisted neck and a bulbous head. `FleecePanelFill` blurs this and cuts it at half
+/// opacity (metaballs), so shoulders, necks, heads and panel merge into one soft silhouette, like the
+/// panel itself stretching into lava-lamp blobs.
 ///
 /// A quiet lobe's head sits mostly inside the panel, a low bump; a loud one rises on its neck until the
 /// head's top touches the top of the lobe zone, never above it.
@@ -79,6 +80,8 @@ struct FleecePanelShape: Shape {
         var halfWidth: CGFloat
         /// -1...1: how far the head leans sideways off its neck as it rises.
         var lean: CGFloat = 0
+        /// Head width over height: above 1 is a squat bulb.
+        var aspect: CGFloat = 1
     }
 
     /// A lobe's head: centre `x`, `lift` above the panel's resting top edge (negative is inside the
@@ -105,7 +108,7 @@ struct FleecePanelShape: Shape {
         let rest = -radius * 0.8
         let lift = rest + swell * (lobeHeight - radius - rest)
         let neck = min(max(radius * 0.55, melt * 1.3), radius)
-        return Head(x: lobe.x + lobe.lean * radius * 0.35 * swell, lift: lift, radius: radius, neck: neck)
+        return Head(x: lobe.x + lobe.lean * radius * 0.6 * swell, lift: lift, radius: radius, neck: neck)
     }
 
     func path(in rect: CGRect) -> Path {
@@ -114,16 +117,32 @@ struct FleecePanelShape: Shape {
         var path = Path(roundedRect: body, cornerRadius: min(cornerRadius, body.height / 2), style: .continuous)
         for lobe in lobes where lobe.halfWidth > 0 {
             let head = Self.head(for: lobe, lobeHeight: lobeHeight)
-            let centre = CGPoint(x: rect.minX + head.x, y: top - head.lift)
-            path.addEllipse(in: CGRect(x: centre.x - head.radius, y: centre.y - head.radius,
-                                       width: head.radius * 2, height: head.radius * 2))
-            guard head.lift > 0 else { continue }
-            // The neck runs from the panel up to the head, slanting with the lean.
             let foot = rect.minX + lobe.x
-            path.move(to: CGPoint(x: foot - head.neck, y: top + Self.melt))
-            path.addLine(to: CGPoint(x: centre.x - head.neck, y: centre.y))
+            // A broad, low shoulder under each lobe, kept inside the panel's sides; neighbours' shoulders
+            // overlap and melt into one rolling edge, which is all that shows in silence.
+            let reach = min(lobe.halfWidth * 1.2, foot - rect.minX, rect.maxX - foot)
+            let rise = min(4 + 0.3 * max(head.lift + head.radius, 0), lobeHeight * 0.45)
+            if reach > 0 {
+                path.addEllipse(in: CGRect(x: foot - reach, y: top - rise, width: reach * 2, height: rise * 2))
+            }
+            // The head: a bulb, squat on broad lobes. It may hang a little past the panel's side (the
+            // canvas overhang covers that), never further.
+            let headWidth = max(head.radius * lobe.aspect, lobe.halfWidth * 0.55)
+            let centre = CGPoint(x: min(max(rect.minX + head.x, rect.minX + headWidth * 0.6), rect.maxX - headWidth * 0.6),
+                                 y: top - head.lift)
+            path.addEllipse(in: CGRect(x: centre.x - headWidth, y: centre.y - head.radius,
+                                       width: headWidth * 2, height: head.radius * 2))
+            guard head.lift > 0 else { continue }
+            // The neck rises straight off the shoulder, then curves over to the leaning head, a little
+            // waisted in the middle (still wider than the melt there, so the head never comes loose).
+            let base = top + Self.melt
+            let bend = CGPoint(x: foot + (centre.x - foot) * 0.15, y: (base + centre.y) / 2)
+            path.move(to: CGPoint(x: foot - head.neck * 1.4, y: base))
+            path.addQuadCurve(to: CGPoint(x: centre.x - head.neck, y: centre.y),
+                              control: CGPoint(x: bend.x - head.neck * 0.8, y: bend.y))
             path.addLine(to: CGPoint(x: centre.x + head.neck, y: centre.y))
-            path.addLine(to: CGPoint(x: foot + head.neck, y: top + Self.melt))
+            path.addQuadCurve(to: CGPoint(x: foot + head.neck * 1.4, y: base),
+                              control: CGPoint(x: bend.x + head.neck * 0.8, y: bend.y))
             path.closeSubpath()
         }
         return path
@@ -171,7 +190,8 @@ extension Path {
     }
 }
 
-/// The panel's fill: a vertical gradient with the fleece nap under soft light, cut to the melted
+/// The panel's fill: a vertical gradient, warm light pooling over the top right and a soft shade low on
+/// the left (the mockups' diagonal moss-to-butter wash), and the fleece nap under soft light, cut to the melted
 /// silhouette of `FleecePanelShape`, so lobes and panel are one fabric with no seam (DESIGN §3, §7).
 /// `lobes` gets the panel width and is called once per draw.
 ///
@@ -203,10 +223,19 @@ struct FleecePanelFill: View {
                         .init(color: palette.base, location: 1),
                     ]),
                     startPoint: CGPoint(x: 0, y: panel.minY), endPoint: CGPoint(x: 0, y: panel.maxY)))
+                // The glow stays within the lobe zone and just under it, clear of the panel's labels.
+                fabric.fill(everything, with: .radialGradient(
+                    Gradient(colors: [palette.glow, palette.glow.opacity(0)]),
+                    center: CGPoint(x: panel.minX + panel.width * 0.74, y: panel.minY + lobeHeight * 0.35),
+                    startRadius: 0, endRadius: lobeHeight * 1.5))
+                fabric.fill(everything, with: .radialGradient(
+                    Gradient(colors: [Color.black.opacity(0.1), .clear]),
+                    center: CGPoint(x: panel.minX + panel.width * 0.1, y: panel.maxY),
+                    startRadius: 0, endRadius: panel.width * 0.6))
                 if let fleece = Self.fleece {
                     var nap = fabric
                     nap.blendMode = .softLight
-                    nap.opacity = 0.8
+                    nap.opacity = 0.65
                     nap.fill(everything, with: .tiledImage(fleece))
                 }
                 // Keep the fabric only inside the melted silhouette. Filters apply in reverse order of

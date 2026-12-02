@@ -60,6 +60,16 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Rows fade out just above the player and tab bar instead of showing through the gaps
+            // between the lobes; the margin lets the last row clear the fade.
+            .contentMargins(.bottom, 18, for: .scrollContent)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18)
+                }
+            }
             // Under the player and tab bar too: without this the NavigationStack's own black shows there.
             .background {
                 Color.fleeceBackground
@@ -94,7 +104,7 @@ struct LibraryView: View {
                 .ignoresSafeArea()
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 8) {
+                VStack(spacing: 2) {
                     if player.current != nil {
                         PlayerBar()
                     }
@@ -172,7 +182,8 @@ struct LibraryView: View {
         let count = store.recordings.count
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 0) {
-                HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 40)
+                HandTitle(asset: "title-your-sounds", label: "Your sounds", height: 44)
+                    .layoutPriority(1)
                     .dreamFloat(1)
                 Spacer(minLength: 4)
                 BloomGnome()
@@ -190,8 +201,7 @@ struct LibraryView: View {
                 .foregroundStyle(Color.fleeceSecondaryInk)
                 .dreamFloat(4)
         }
-        .padding(.top, 8)
-        .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 10, trailing: 8))
+        .plainRow(insets: EdgeInsets(top: 8, leading: 20, bottom: 4, trailing: 8))
     }
 
     private func monthHeader(_ title: String) -> some View {
@@ -208,7 +218,7 @@ struct LibraryView: View {
         .dreamFloat(Seeded.seed(title))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .plainRow(insets: EdgeInsets(top: 18, leading: 20, bottom: 4, trailing: 20))
+        .plainRow(insets: EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
     }
 
     private func menuLabel(_ title: String, systemImage: String) -> some View {
@@ -391,7 +401,7 @@ struct LibraryView: View {
                     .onSubmit { finishRename() }
                     .onAppear { isRenameFocused = true }
                     .accessibilityLabel("Title")
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
             } else {
                 playRow(for: recording)
             }
@@ -402,6 +412,7 @@ struct LibraryView: View {
                 .padding(.horizontal, 8)
         )
         .listRowSeparatorTint(Color.fleeceDivider)
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
     }
 
     private func playRow(for recording: Recording) -> some View {

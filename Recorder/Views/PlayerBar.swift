@@ -13,10 +13,10 @@ struct PlayerBar: View {
     /// The latest output levels, read about 20 times a second while playing on screen.
     @State private var levels: (left: Double, right: Double) = (0, 0)
     @ScaledMetric(relativeTo: .title2) private var skipSize: CGFloat = 44
-    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 52
 
     /// Room above the panel content for the lobes.
-    static let lobeHeight: CGFloat = 44
+    static let lobeHeight: CGFloat = 40
     private let palette = PanelPalette.player
 
     private var isOnScreen: Bool {
@@ -29,10 +29,11 @@ struct PlayerBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(player.current?.title ?? "")
                 .font(.fleeceLabel(.title3, weight: .semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Now playing: \(player.current?.title ?? "")")
                 .dreamFloat(10)
@@ -45,9 +46,9 @@ struct PlayerBar: View {
             transport
         }
         .foregroundStyle(palette.text)
-        .padding(.horizontal, 20)
-        .padding(.top, Self.lobeHeight + 2)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 18)
+        .padding(.top, Self.lobeHeight)
+        .padding(.bottom, 6)
         .background(
             LiveFleecePanel(palette: palette, lobeHeight: Self.lobeHeight, mode: waveformMode, input: levels)
                 .dreamFloat(18, solid: false)
@@ -138,6 +139,7 @@ struct PlayerBar: View {
                 Text(DurationFormat.string(player.duration))
             }
             .font(.fleeceLabel(.caption).monospacedDigit())
+            .padding(.top, -4)
             .foregroundStyle(palette.text)
             .accessibilityHidden(true)
         }
@@ -262,7 +264,8 @@ private struct Scrubber: View {
                     .offset(x: width * fraction - thumbSize / 2)
             }
             .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
+            // Short, but the drag area reaches a few points past it, so it stays easy to grab.
+            .contentShape(Rectangle().inset(by: -7))
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -274,7 +277,7 @@ private struct Scrubber: View {
                     }
             )
         }
-        .frame(height: 44)
+        .frame(height: 30)
         .accessibilityElement()
         .accessibilityLabel("Playback position")
         .accessibilityValue("\(DurationFormat.string(shown)) of \(DurationFormat.string(duration))")

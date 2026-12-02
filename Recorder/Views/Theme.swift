@@ -74,6 +74,8 @@ struct PanelPalette {
     /// Filled control blobs (pause, the play button, toggles that are on) and the glyph drawn on them.
     var controlFill: Color
     var controlGlyph: Color
+    /// Warm light pooling over the lobes (decorative; kept off the labels by `FleecePanelFill`).
+    var glow: Color
 
     /// From mockup 01, with the surface nudged one step darker so its bold labels (at least 15 pt, which
     /// counts as large text and needs 3:1) reach 3.3:1 there and about 4:1 at the base.
@@ -82,13 +84,15 @@ struct PanelPalette {
                                        base: Color(uiColor: UIColor(rgb: 0x5E7766)),
                                        text: Color(uiColor: Palette.paper),
                                        controlFill: Color(uiColor: UIColor(rgb: 0xDCE2D2)),
-                                       controlGlyph: Color(uiColor: Palette.forest))
-    /// The recorder panel with its lobe tips warmed towards buttercup as a long take grows (DESIGN §5).
-    /// Only the tips change, so the labels keep their contrast.
+                                       controlGlyph: Color(uiColor: Palette.forest),
+                                       glow: Color(uiColor: Palette.buttercup).opacity(0.3))
+    /// The recorder panel with its lobe tips and glow warmed towards buttercup as a long take grows
+    /// (DESIGN §5). Only the tips and glow change, so the labels keep their contrast.
     static func recorderWarmed(_ warmth: Double) -> PanelPalette {
         var palette = recorder
-        let t = CGFloat(min(max(warmth, 0), 1)) * 0.55
-        palette.tip = Color(uiColor: UIColor.mix(UIColor(rgb: 0xA4B4A2), Palette.buttercup, t))
+        let w = CGFloat(min(max(warmth, 0), 1))
+        palette.tip = Color(uiColor: UIColor.mix(UIColor(rgb: 0xA4B4A2), Palette.buttercup, 0.12 + 0.43 * w))
+        palette.glow = Color(uiColor: Palette.buttercup).opacity(0.3 + 0.25 * Double(w))
         return palette
     }
 
@@ -97,7 +101,8 @@ struct PanelPalette {
                                      base: Color(uiColor: Palette.sage),
                                      text: Color(uiColor: Palette.forest),
                                      controlFill: Color(uiColor: Palette.forest),
-                                     controlGlyph: Color(uiColor: Palette.paper))
+                                     controlGlyph: Color(uiColor: Palette.paper),
+                                     glow: Color(uiColor: Palette.buttercup).opacity(0.28))
 }
 
 extension Font {

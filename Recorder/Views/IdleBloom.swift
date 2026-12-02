@@ -4,8 +4,9 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// Idle Bloom (DESIGN §6): while music plays on the visible Library and nobody touches the screen, the page
 /// slowly wakes up. It brightens, pollen drifts, vines grow over the page, a gnome turns up, and every
-/// icon, label and title floats off in low gravity, bumping into each other and sliding as the phone
-/// tilts. Any touch springs them home and lets the growth settle, while the touch still does its job.
+/// icon, label and title drifts a little way from home as if underwater, nudging each other aside and
+/// leaning lazily as the phone tilts. Any touch springs them home and lets the growth settle, while the
+/// touch still does its job.
 ///
 /// One clock drives the growth: the level comes from how long the current undisturbed listen has lasted,
 /// with no per-vine or per-leaf timers. Floating is a small physics world stepped by one display link,
@@ -38,6 +39,8 @@ final class IdleBloom {
     @ObservationIgnored private var bodies: [UInt64: Body] = [:]
     @ObservationIgnored private var frames: FrameTicker?
     @ObservationIgnored private var usingMotion = false
+    /// The phone's gravity, heavily smoothed so a jolt never reaches the floating things.
+    @ObservationIgnored private var smoothGravity: CGVector?
     /// The phone's resting gravity, followed slowly, so only a change of tilt pushes things around.
     @ObservationIgnored private var restingGravity: CGVector?
 
@@ -185,6 +188,7 @@ final class IdleBloom {
     private func stopPhysics() {
         frames?.stop()
         frames = nil
+        smoothGravity = nil
         restingGravity = nil
         if usingMotion {
             motion?.stop()
@@ -192,10 +196,26 @@ final class IdleBloom {
         }
     }
 
-    /// One frame of low gravity. Each body is tethered home by a spring that slackens as the bloom
-    /// matures, wanders on a slow private breeze, slides with the phone's tilt, bounces off the screen
-    /// edges and is pushed apart from the others (axis-aligned boxes: cheap, and good enough for drifting).
-    /// During a recall the tether is stiff and bouncy and nothing collides, so everything springs home.
+    /// How far (points) a floating thing may wander before a soft leash draws it back: it grows with the
+    /// drift, so the page loosens gradually.
+    nonisolated static func reach(drift: Double) -> Double {
+        12 + 58 * min(max(drift, 0), 1)
+    }
+
+    /// The leash's extra pull (points per second²) at `offset` from home: none within `reach`, then a
+    /// spring on the excess, so a thing slows and turns back rather than hitting a wall.
+    nonisolated static func leash(_ offset: CGVector, reach: Double) -> CGVector {
+        let distance = (offset.dx * offset.dx + offset.dy * offset.dy).squareRoot()
+        guard distance > reach, distance > 0 else { return .zero }
+        let pull = -3 * (distance - reach) / distance
+        return CGVector(dx: offset.dx * pull, dy: offset.dy * pull)
+    }
+
+    /// One frame of underwater drift. Each body is tethered home by a weak spring that slackens as the
+    /// bloom matures, wanders on a slow private current, leans with the phone's tilt, is held within a
+    /// growing reach of home and kept on screen, and is eased apart from the others (axis-aligned boxes:
+    /// cheap, and good enough for drifting). Heavy damping makes it all slow and viscous. During a recall
+    /// the tether is stiff and nothing collides, so everything springs smoothly home.
     private func step(dt rawDt: Double) {
         let dt = min(max(rawDt, 0), 1.0 / 30)
         guard dt > 0 else { return }
@@ -205,34 +225,39 @@ final class IdleBloom {
         let time = CACurrentMediaTime()
         let tilt = tiltForce(dt: dt)
 
-        let stiffness = recalling ? 150 : 36 * pow(1 - drift, 2) + 0.25
-        let damping = recalling ? 2 * stiffness.squareRoot() * 0.28 : 0.9
+        // Starting values, to tune on the phone: about a quarter of the first version's forces, far more damping.
+        let stiffness = recalling ? 150 : 36 * pow(1 - drift, 2) + 0.3
+        let damping = recalling ? 2 * stiffness.squareRoot() * 0.6 : 1.4
+        let reach = Self.reach(drift: drift)
         let ids = Array(bodies.keys)
         for id in ids {
             guard var body = bodies[id] else { continue }
             let seed = id &* 0x2545_F491
             let p = (0..<5).map { Double(Seeded.unit(seed &+ UInt64($0))) * 6.28 }
-            let breeze = CGVector(dx: 26 * (sin(time * 0.31 + p[0]) + 0.6 * sin(time * 0.71 + p[1])),
-                                  dy: 26 * (cos(time * 0.27 + p[2]) + 0.6 * cos(time * 0.63 + p[3])))
+            let current = CGVector(dx: 9 * (sin(time * 0.17 + p[0]) + 0.6 * sin(time * 0.41 + p[1])),
+                                   dy: 9 * (cos(time * 0.15 + p[2]) + 0.6 * cos(time * 0.37 + p[3])))
             var ax = -stiffness * body.offset.dx - damping * body.velocity.dx
             var ay = -stiffness * body.offset.dy - damping * body.velocity.dy
-            if body.solid {
-                ax += (breeze.dx + tilt.dx) * drift
-                ay += (breeze.dy + tilt.dy) * drift
+            if body.solid && !recalling {
+                let leash = Self.leash(body.offset, reach: reach)
+                ax += (current.dx + tilt.dx) * drift + leash.dx
+                ay += (current.dy + tilt.dy) * drift + leash.dy
             }
             body.velocity.dx += ax * dt
             body.velocity.dy += ay * dt
+            // Drifting is slow; a recall isn't capped, so it stays quick.
             let speed = (body.velocity.dx * body.velocity.dx + body.velocity.dy * body.velocity.dy).squareRoot()
-            if speed > 170 {
-                body.velocity.dx *= 170 / speed
-                body.velocity.dy *= 170 / speed
+            if !recalling, speed > 40 {
+                body.velocity.dx *= 40 / speed
+                body.velocity.dy *= 40 / speed
             }
             body.offset.dx += body.velocity.dx * dt
             body.offset.dy += body.velocity.dy * dt
-            // A lazy tumble, capped; snaps upright with the same bounce on recall.
-            let twist = recalling ? 150.0 : 5.0
-            body.spin += (-twist * body.angle - (recalling ? 7 : 1.2) * body.spin + 10 * drift * sin(time * 0.4 + p[4])) * dt
-            body.angle = min(max(body.angle + body.spin * dt, -28), 28)
+            // A slight, slow lean, capped at a few degrees; comes upright smoothly on recall.
+            let twist = recalling ? 150.0 : 3.0
+            let spinDamping = recalling ? 2 * twist.squareRoot() * 0.7 : 3.0
+            body.spin += (-twist * body.angle - spinDamping * body.spin + 1.5 * drift * sin(time * 0.25 + p[4])) * dt
+            body.angle = min(max(body.angle + body.spin * dt, -5), 5)
             bodies[id] = body
         }
         if !recalling {
@@ -255,15 +280,17 @@ final class IdleBloom {
         }
     }
 
-    /// Pushes overlapping bodies apart along the shallower axis and trades some of their velocity, and
-    /// keeps every body on screen.
+    /// Eases overlapping bodies apart along the shallower axis (part of the overlap each frame, with
+    /// almost no rebound, so they nudge rather than bounce), and keeps every body on screen, clear of the
+    /// status bar and home indicator.
     private func collide(_ ids: [UInt64], drift: Double) {
         let solid = ids.filter { bodies[$0]?.solid == true }
         var rects = solid.map { id -> CGRect in
             guard let body = bodies[id] else { return .null }
             return body.home.offsetBy(dx: body.offset.dx, dy: body.offset.dy).insetBy(dx: 3, dy: 3)
         }
-        let restitution = 0.55
+        let restitution = 0.1
+        let give: CGFloat = 0.3
         for i in solid.indices {
             for j in solid.indices where j > i {
                 let overlap = rects[i].intersection(rects[j])
@@ -275,8 +302,8 @@ final class IdleBloom {
                 let shareA = massB / (massA + massB), shareB = massA / (massA + massB)
                 if overlap.width < overlap.height {
                     let direction: CGFloat = rects[i].midX < rects[j].midX ? -1 : 1
-                    a.offset.dx += direction * overlap.width * shareA
-                    b.offset.dx -= direction * overlap.width * shareB
+                    a.offset.dx += direction * overlap.width * shareA * give
+                    b.offset.dx -= direction * overlap.width * shareB * give
                     let closing = (a.velocity.dx - b.velocity.dx) * direction
                     if closing < 0 {
                         let impulse = -(1 + restitution) * closing
@@ -285,8 +312,8 @@ final class IdleBloom {
                     }
                 } else {
                     let direction: CGFloat = rects[i].midY < rects[j].midY ? -1 : 1
-                    a.offset.dy += direction * overlap.height * shareA
-                    b.offset.dy -= direction * overlap.height * shareB
+                    a.offset.dy += direction * overlap.height * shareA * give
+                    b.offset.dy -= direction * overlap.height * shareB * give
                     let closing = (a.velocity.dy - b.velocity.dy) * direction
                     if closing < 0 {
                         let impulse = -(1 + restitution) * closing
@@ -300,9 +327,10 @@ final class IdleBloom {
                 rects[j] = b.home.offsetBy(dx: b.offset.dx, dy: b.offset.dy).insetBy(dx: 3, dy: 3)
             }
         }
-        // The walls: the screen, a little inset.
+        // The walls: the screen, inset past the status bar and home indicator.
         guard !bounds.isEmpty else { return }
-        let walls = bounds.insetBy(dx: 4, dy: 24)
+        let walls = CGRect(x: bounds.minX + 8, y: bounds.minY + 54,
+                           width: max(0, bounds.width - 16), height: max(0, bounds.height - 88))
         for id in solid {
             guard var body = bodies[id] else { continue }
             let rect = body.home.offsetBy(dx: body.offset.dx, dy: body.offset.dy)
@@ -324,16 +352,22 @@ final class IdleBloom {
         }
     }
 
-    /// Tilting the phone away from how it's being held slides things that way (screen points per second²).
+    /// Tilting the phone away from how it's being held leans things gently that way (screen points per
+    /// second²). The reading is smoothed over about a second first, so the reaction is late and soft.
     private func tiltForce(dt: Double) -> CGVector {
         guard let gravity = motion?.latest?.gravity else { return .zero }
-        let now = CGVector(dx: gravity.x, dy: -gravity.y)
+        let raw = CGVector(dx: gravity.x, dy: -gravity.y)
+        var now = smoothGravity ?? raw
+        let smoothing = min(1, dt / 0.9)
+        now.dx += (raw.dx - now.dx) * smoothing
+        now.dy += (raw.dy - now.dy) * smoothing
+        smoothGravity = now
         var rest = restingGravity ?? now
-        let follow = min(1, dt / 5)
+        let follow = min(1, dt / 6)
         rest.dx += (now.dx - rest.dx) * follow
         rest.dy += (now.dy - rest.dy) * follow
         restingGravity = rest
-        return CGVector(dx: (now.dx - rest.dx) * 320, dy: (now.dy - rest.dy) * 320)
+        return CGVector(dx: (now.dx - rest.dx) * 70, dy: (now.dy - rest.dy) * 70)
     }
 }
 

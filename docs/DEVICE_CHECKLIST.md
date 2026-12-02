@@ -90,3 +90,12 @@ Run these on the iPhone after each phase. Use **disposable test recordings**; do
 - [ ] An automatic track change doesn't reset the bloom. Pause, Next, scrolling, rename, menus, switching tabs or locking the phone settle it.
 - [ ] Reduce Motion: no floating or pollen. Low Power Mode: no floating or pollen.
 - [ ] **Recording growth:** record for 2+ minutes. Ground line and warmth after ~10 s, grass by ~30 s, stems and mushrooms by ~90 s, gentle sway at the end. Pause freezes it and resume continues. Saving shrinks it away. Stop is instant throughout. A background or locked recording still saves normally.
+
+## Fleece iteration 3, steps 1–3 (v0.19)
+- [ ] **Library proportions:** more rows fit than before. Rows fade out just above the player and never show between its lobes. The last row can still scroll fully into view. "your sounds" isn't clipped.
+- [ ] **Player:** more compact. The title gets the full width (long titles shrink a little before truncating). The scrubber is still easy to grab and drag. Prev/play/next and the three toggles are easy to tap.
+- [ ] **Recorder:** the panel is a little tighter, and Pause/Finish still sit comfortably. It doesn't feel cramped.
+- [ ] **Waveform (Record and player):** four broad, unequal blobs, not evenly spaced fingers. The big one sits right of centre. Shoulders merge into a rolling edge, and heads are bulbous on curving necks that sway a little sideways. Silence is a calm, gently undulating edge. Loud sound rises quickly and sinks back slowly and smoothly. No twitching, holes or detached blobs. Warm light on the top right, and the texture covers the whole shape.
+- [ ] **Idle Bloom floating:** after ~45 s of untouched playback, things drift only a short way (at most about a thumb's width), slowly, as if underwater. They nudge rather than bounce, barely rotate, and never leave the screen or go under the status bar or home indicator.
+- [ ] Tilting the phone makes things lean late and gently, never jump. A quick jolt does almost nothing.
+- [ ] A tap brings everything back smoothly and quickly with no big bounce, and the tap still works.

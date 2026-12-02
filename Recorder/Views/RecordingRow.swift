@@ -18,7 +18,7 @@ struct RecordingRow: View {
     let onRename: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var blobSize: CGFloat = 42
     @State private var blobTaps = 0
 
     /// Idle Bloom ids for this row's blob, title and duration, stable per file.
@@ -77,7 +77,7 @@ struct RecordingRow: View {
                 .dreamFloat(floatID &+ 3)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture(perform: onPlayPause)
         .accessibilityElement(children: .combine)

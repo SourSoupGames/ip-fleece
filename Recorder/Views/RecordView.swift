@@ -257,7 +257,7 @@ struct RecordView: View {
     }
 
     private var panel: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 10) {
             // An empty caption keeps its line, so the controls don't jump.
             Text(panelCaption ?? " ")
                 .font(.fleeceLabel(.subheadline, weight: .bold))
@@ -271,14 +271,14 @@ struct RecordView: View {
         }
         .foregroundStyle(PanelPalette.recorder.text)
         .padding(.horizontal, 20)
-        .padding(.top, Self.lobeHeight + 14)
-        .padding(.bottom, 20)
+        .padding(.top, Self.lobeHeight + 6)
+        .padding(.bottom, 16)
         .background(
             LiveFleecePanel(palette: .recorderWarmed(RecordingGrowth.warmth(growth)), lobeHeight: Self.lobeHeight,
                             mode: waveformMode, input: inputLevels)
         )
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.bottom, 4)
     }
 
     /// The small line in the panel, only for states the label and timer don't already make obvious.
@@ -335,7 +335,7 @@ struct RecordView: View {
         } label: {
             ControlBlob(systemImage: canPause ? "pause.fill" : "play.fill", title: canPause ? "Pause" : "Resume",
                         fill: PanelPalette.recorder.controlFill, glyph: PanelPalette.recorder.controlGlyph,
-                        seed: 52, size: 60)
+                        seed: 52, size: 56)
         }
         .buttonStyle(FleecePressStyle())
         .opacity(canPause || canResume ? 1 : 0)
@@ -421,7 +421,7 @@ private struct RecordButton: View {
     let isEnabled: Bool
     let level: Double
     let action: () -> Void
-    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 92
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 84
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pulse: CGFloat {

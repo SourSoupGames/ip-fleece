@@ -149,11 +149,11 @@ struct FleeceTabBar: View {
             item(.record, title: "Record", systemImage: "mic.fill")
             item(.library, title: "Library", systemImage: "music.note.list")
         }
-        .padding(6)
+        .padding(4)
         .background(Color.fleeceBar, in: Capsule())
         .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
     }
 
     private func item(_ tab: AppTab, title: String, systemImage: String) -> some View {
