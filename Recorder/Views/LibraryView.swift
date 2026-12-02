@@ -27,12 +27,13 @@ struct LibraryView: View {
     @State private var showRecentlyDeleted = false
     @State private var showFolderPicker = false
     @State private var bloom = IdleBloom()
+    @State private var tagPanel: LibraryTagPanel?
 
     /// Idle Bloom runs only while music plays on this page in the foreground, with nothing open over it
     /// (DESIGN §6). Automatic track changes keep `isPlaying` true, so they don't reset it.
     private var bloomRuns: Bool {
         player.isPlaying && isTabVisible && scenePhase == .active && renameTarget == nil
-            && !showRecentlyDeleted && !showFolderPicker && message == nil && !isSearchFocused
+            && !showRecentlyDeleted && !showFolderPicker && tagPanel == nil && message == nil && !isSearchFocused
     }
 
     var body: some View {
@@ -51,11 +52,8 @@ struct LibraryView: View {
                     .foregroundStyle(Color.fleeceSecondaryInk)
                     .plainRow()
                 }
-                if isFiltering, visibleRecordings.isEmpty {
-                    Text("No titles match “\(searchText)”.")
-                        .font(.fleeceLabel(.subheadline))
-                        .foregroundStyle(Color.fleeceSecondaryInk)
-                        .plainRow(insets: EdgeInsets(top: 16, leading: 40, bottom: 8, trailing: 36))
+                if !store.recordings.isEmpty, (isSearchingTitles || store.tags.hasFilter), visibleRecordings.isEmpty {
+                    filterEmptyState
                 }
                 ForEach(sections, id: \.id) { section in
                     Section {
@@ -118,6 +116,11 @@ struct LibraryView: View {
                 }
                 .ignoresSafeArea()
             }
+            .sheet(item: $tagPanel) { panel in
+                RecordingTagsView(panel: panel)
+                    .environment(store)
+                    .environment(\.colorScheme, .dark)
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 2) {
                     if player.current != nil {
@@ -150,6 +153,9 @@ struct LibraryView: View {
             .onChange(of: sortOrder, initial: true) {
                 store.loadsAllMetadata = sortOrder == .duration
             }
+            .onChange(of: isTabVisible, initial: true) {
+                bloom.setLibraryVisible(isTabVisible)
+            }
             .onChange(of: bloomRuns, initial: true) {
                 bloom.motion = motion
                 bloom.setRunning(bloomRuns)
@@ -171,20 +177,36 @@ struct LibraryView: View {
         var items: [Recording]
     }
 
-    private var isFiltering: Bool {
+    private var isSearchingTitles: Bool {
         isSearching && !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// The recordings on screen, in the chosen order: all of them, or those whose title (or date line)
-    /// matches the search. Playback queues follow this list.
+    /// Search and tag filters combine. New playback queues follow the visible list.
     private var visibleRecordings: [Recording] {
         let sorted = store.sorted(sortOrder)
-        guard isFiltering else { return sorted }
         let query = searchText.trimmingCharacters(in: .whitespaces)
+        let filterByTag = store.tags.hasFilter
+        let search = isSearchingTitles
         return sorted.filter {
-            $0.displayTitle().localizedStandardContains(query)
-                || ($0.secondaryText()?.localizedStandardContains(query) ?? false)
+            (!filterByTag || store.tags.isShown(store.tag(for: $0).id))
+                && (!search || $0.displayTitle().localizedStandardContains(query)
+                    || ($0.secondaryText()?.localizedStandardContains(query) ?? false))
         }
+    }
+
+    private var filterEmptyState: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if store.tags.hasFilter {
+                Text(isSearchingTitles ? "No matching recordings in the shown tags." : "No recordings in the shown tags.")
+                Button("Show All Tags") { store.showAllTags() }
+                    .foregroundStyle(Color.fleeceInk)
+            } else {
+                Text("No titles match “\(searchText)”.")
+            }
+        }
+        .font(.fleeceLabel(.subheadline))
+        .foregroundStyle(Color.fleeceSecondaryInk)
+        .plainRow(insets: EdgeInsets(top: 16, leading: 40, bottom: 8, trailing: 36))
     }
 
     /// Month sections when sorted by date (as in the design reference); one untitled section otherwise.
@@ -224,6 +246,8 @@ struct LibraryView: View {
                 }
                 searchButton
                     .dreamFloat(2)
+                tagsMenu
+                    .dreamFloat(6)
                 optionsMenu
                     .dreamFloat(3)
             }
@@ -329,6 +353,25 @@ struct LibraryView: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .accessibilityLabel(title)
+    }
+
+    private var tagsMenu: some View {
+        Menu {
+            Button { tagPanel = .filter } label: {
+                Label("Filter by Tag…", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            Button { tagPanel = .manage } label: {
+                Label("Manage Tags…", systemImage: "tag")
+            }
+            if store.tags.hasFilter {
+                Button { store.showAllTags() } label: {
+                    Label("Show All Tags", systemImage: "eye")
+                }
+            }
+        } label: {
+            menuLabel(store.tags.hasFilter ? "Tags, filter active" : "Tags",
+                      systemImage: store.tags.hasFilter ? "tag.fill" : "tag")
+        }
     }
 
     /// Sorting and view options, storage location and Recently Deleted, in one menu (4.png's sliders).
@@ -534,7 +577,7 @@ struct LibraryView: View {
 
     private func playRow(for recording: Recording) -> some View {
         let isCurrent = player.current?.id == recording.id
-        return RecordingRow(recording: recording, showDates: showDates,
+        return RecordingRow(recording: recording, tag: store.tag(for: recording), showDates: showDates,
                             isCurrent: isCurrent, isPlaying: isCurrent && player.isPlaying,
                             onPlayPause: { playPause(recording) },
                             onTitle: { titleTapped(recording) },
@@ -556,8 +599,19 @@ struct LibraryView: View {
                 Label("Rename", systemImage: "pencil")
             }
             .tint(.blue)
+            Button {
+                tagPanel = .assign(recording)
+            } label: {
+                Label("Tag", systemImage: "tag")
+            }
+            .tint(Color(uiColor: Palette.purple))
         }
         .contextMenu {
+            Button {
+                tagPanel = .assign(recording)
+            } label: {
+                Label("Tag: \(store.tag(for: recording).name)", systemImage: "tag")
+            }
             Button {
                 beginRename(recording)
             } label: {
@@ -624,7 +678,7 @@ struct LibraryView: View {
     }
 
     private func play(_ recording: Recording) {
-        // The queue follows the list the user is looking at: its sort order and any search (SPEC §8).
+        // The queue follows the list the user is looking at: its sort order, search and tag filters (SPEC §8).
         let items = visibleRecordings.map {
             PlaybackItem(id: $0.id, url: $0.url, title: $0.displayTitle())
         }

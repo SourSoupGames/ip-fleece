@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A library row (mockup 02): a small blob play button, the title with the date under it, and the
-/// duration and size on the right. The active row is marked by its orange blob, its pause/play glyph, a
+/// duration and size on the right. The active row is marked by its pause/play glyph, a
 /// bold title and the row highlight, not by colour alone.
 ///
 /// Taps: the blob, or anywhere but the title, plays, pauses or resumes (`onPlayPause`); the title calls
@@ -10,6 +10,7 @@ import UIKit
 /// pauses, and Rename is a named action.
 struct RecordingRow: View {
     let recording: Recording
+    let tag: RecordingTag
     let showDates: Bool
     let isCurrent: Bool
     let isPlaying: Bool
@@ -92,26 +93,15 @@ struct RecordingRow: View {
         .accessibilityAction(named: "Rename", onRename)
     }
 
-    /// Mockup 02's play-button colours, with the glyph colour that reads on each (at least 4.5:1).
-    private static let blobColours: [(fill: UIColor, glyph: UIColor)] = [
-        (Palette.sage, Palette.ink),
-        (Palette.purple, Palette.paper),
-        (Palette.buttercup, Palette.ink),
-    ]
-
-    /// Seeded by the filename, so each row keeps its own shape and colour. Orange while it's the active
-    /// recording. Squashes on tap; the play/pause glyph swaps instantly.
+    /// Stable shape per file; the tag's colour stays visible even during playback.
     private var playBlob: some View {
         let seed = Seeded.seed(recording.filename)
-        let colours = isCurrent
-            ? (fill: Palette.orange, glyph: Palette.ink)
-            : Self.blobColours[Int(seed % UInt64(Self.blobColours.count))]
         return ZStack {
             BlobShape(seed: seed)
-                .fill(Color(uiColor: colours.fill))
+                .fill(tag.tint)
             Image(systemName: isCurrent && isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: blobSize * 0.36, weight: .bold))
-                .foregroundStyle(Color(uiColor: colours.glyph))
+                .foregroundStyle(Color(uiColor: Palette.ink))
         }
         .frame(width: blobSize, height: blobSize)
         .transaction { $0.animation = nil }
@@ -128,7 +118,7 @@ struct RecordingRow: View {
 
     /// "Playing, 3 minutes, 12 seconds, 4.5 MB" rather than the capsule's "03:12".
     private var spokenDetails: String {
-        var parts: [String] = []
+        var parts: [String] = ["Tag: \(tag.name)"]
         if isCurrent { parts.append(isPlaying ? "Playing" : "Paused") }
         switch recording.metadata {
         case .loaded(let duration):

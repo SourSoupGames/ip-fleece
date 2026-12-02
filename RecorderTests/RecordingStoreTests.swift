@@ -197,6 +197,37 @@ final class RecordingStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testTagsFollowRenameDeleteRestoreAndRelaunch() async throws {
+        let suite = "RecordingTagsTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        try write("2026-12-01 09-26-00.m4a")
+        let store = RecordingStore(files: library, trash: trash, tagDefaults: defaults)
+        await store.refresh()
+        let before = try XCTUnwrap(store.recordings.first)
+        XCTAssertEqual(store.tag(for: before).name, "Demo")
+        try store.nameTag(1, "Band")
+        store.assignTag(1, to: before)
+        let renamed = try await store.rename(before, to: "Rehearsal")
+        XCTAssertEqual(store.tag(for: renamed).name, "Band")
+
+        try await store.moveToRecentlyDeleted(renamed)
+        let deleted = try XCTUnwrap(store.deleted.first)
+        // Take the original filename: restore must move the tag to its new collision-safe name.
+        try write(renamed.filename)
+        let restoreFailure = await store.restore([deleted.id])
+        XCTAssertNil(restoreFailure)
+
+        let reopened = RecordingStore(files: library, trash: trash, tagDefaults: defaults)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.recordings.count, 2)
+        XCTAssertEqual(Set(reopened.recordings.map { reopened.tag(for: $0).name }), ["Demo", "Band"])
+        let originalName = try XCTUnwrap(reopened.recordings.first { $0.filename == renamed.filename })
+        XCTAssertEqual(reopened.tag(for: originalName).name, "Demo")
+    }
+
+    @MainActor
     func testMoveToRecentlyDeletedReleasesThePlayerFirst() async throws {
         try write("2026-12-01 09-26-00.m4a")
         let store = RecordingStore(files: library, trash: trash)

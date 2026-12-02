@@ -23,6 +23,15 @@ final class IdleBloom {
     private(set) var gnomeShown = false
     /// A new gnome for each bloom.
     private(set) var gnome = GnomeArt.random(excluding: nil)
+    private(set) var libraryVines: [Vine] = []
+    @ObservationIgnored private var libraryVisible = false
+
+    /// Reroll on tab entry, not when touching the page, pausing, or changing tracks.
+    func setLibraryVisible(_ visible: Bool) {
+        guard libraryVisible != visible else { return }
+        libraryVisible = visible
+        if visible { libraryVines = Vine.library(seed: UInt64.random(in: .min ... .max)) }
+    }
     private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// Where each floating thing is right now. Only displaced ones are listed.
     private(set) var placements: [UInt64: Placement] = [:]
@@ -527,16 +536,17 @@ struct BloomBackdrop: View {
             let still = reduceMotion || bloom.lowPower
             let pollen = still ? 0 : IdleBloom.stage(level, from: 0.05, to: 0.35)
             let tilt = still ? .zero : bloom.tilt(at: time)
+            let vines = bloom.libraryVines
             Canvas { graphics, size in
                 guard level > 0.001 else { return }
                 Self.drawWash(&graphics, size: size, level: level)
                 Self.drawSun(&graphics, size: size, amount: IdleBloom.stage(level, from: 0.15, to: 0.85),
                              time: still ? 0 : time)
                 let growth = IdleBloom.stage(level, from: 0.15, to: 0.95)
-                // Light sage stems, lighter than the forest behind them (4.png).
-                let stem = Color(uiColor: UIColor(rgb: 0xA3BE8E)).opacity(0.78)
-                for vine in Vine.library {
-                    vine.draw(&graphics, size: size, growth: growth, stem: stem)
+                // Keep the vines behind the rows and shade them like the leaf sprites.
+                let stem = Color(uiColor: UIColor(rgb: 0x809D68)).opacity(0.94)
+                for vine in vines {
+                    vine.draw(&graphics, size: size, growth: growth, stem: stem, relief: true)
                 }
                 if pollen > 0 {
                     Self.drawPollen(&graphics, size: size, amount: pollen, time: time, tilt: tilt)

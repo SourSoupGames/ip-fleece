@@ -58,16 +58,31 @@ struct Vine {
     var leafSize: CGFloat = 15
 
     /// `growth` is 0...1 for the whole composition.
-    func draw(_ graphics: inout GraphicsContext, size: CGSize, growth: Double, stem: Color) {
+    func draw(_ graphics: inout GraphicsContext, size: CGSize, growth: Double, stem: Color, relief: Bool = false) {
         let local = min(max((growth - delay) / max(1 - delay, 0.01), 0), 1)
         guard local > 0, points.count > 1 else { return }
         var path = Path()
         path.addSmoothCurve(through: points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
+        if relief {
+            // The darker underside separates the vine from the golden wash without brightening row text.
+            var shade = graphics
+            shade.translateBy(x: 0.4, y: 0.9)
+            shade.stroke(path.trimmedPath(from: 0, to: local),
+                         with: .color(Color(uiColor: UIColor(rgb: 0x203C28)).opacity(0.63)),
+                         style: StrokeStyle(lineWidth: width * 0.68, lineCap: .round, lineJoin: .round))
+        }
         // Tapered: thinner passes run further out, so the root is thickest.
         for (reach, scale) in [(1.0, 0.5), (0.65, 0.78), (0.3, 1.0)] {
             let grown = path.trimmedPath(from: 0, to: local * reach)
             graphics.stroke(grown, with: .color(stem),
                             style: StrokeStyle(lineWidth: width * scale, lineCap: .round, lineJoin: .round))
+        }
+        if relief {
+            var light = graphics
+            light.translateBy(x: -0.6, y: -0.65)
+            light.stroke(path.trimmedPath(from: 0, to: local),
+                         with: .color(Color(uiColor: UIColor(rgb: 0xD6DEA5)).opacity(0.42)),
+                         style: StrokeStyle(lineWidth: 0.95, lineCap: .round, lineJoin: .round))
         }
         // Points may start a little off screen (negative), so shift before converting.
         let seed = UInt64(points.count) &* 13 &+ UInt64(max(0, (points[0].x + 1) * 1000)) &* 7
@@ -99,44 +114,94 @@ struct Vine {
         return (point, atan2(point.y - behind.y, point.x - behind.x))
     }
 
-    /// The Library's overgrowth, placed as in new-mockups/4.png, in whole-screen coordinates (status bar
-    /// to home indicator). Each vine grows from a believable root: both margin vines climb from behind
-    /// the player, one drops from the top edge and runs along under the header past the gnome, and
-    /// sprigs branch off the margins into the gaps between rows. Nothing reaches below the player.
-    /// Later ones (bigger `delay`) are the branches that fill in as the bloom matures.
-    static let library: [Vine] = {
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        return [
-            // Left margin: from behind the player up past the title, in long lazy S-curves.
-            Vine(points: [p(0.03, 0.7), p(0.065, 0.63), p(0.035, 0.56), p(0.06, 0.49), p(0.03, 0.42),
-                          p(0.065, 0.35), p(0.03, 0.28), p(0.055, 0.2), p(0.025, 0.13), p(0.05, 0.07), p(0.085, 0.045)],
-                 leaves: [0.05, 0.12, 0.19, 0.26, 0.33, 0.4, 0.47, 0.55, 0.63, 0.71, 0.8, 0.9],
-                 blossoms: [0.3, 0.52], bud: "flower-white", width: 2.2, leafSize: 17),
-            // Right margin: from behind the player up to the corner.
-            Vine(points: [p(0.95, 0.7), p(0.975, 0.63), p(0.94, 0.56), p(0.97, 0.49), p(0.935, 0.42),
-                          p(0.965, 0.35), p(0.935, 0.28), p(0.97, 0.21), p(0.95, 0.15)],
-                 delay: 0.04, leaves: [0.06, 0.14, 0.22, 0.3, 0.38, 0.47, 0.56, 0.65, 0.75, 0.86],
-                 blossoms: [0.6], bud: "flower-red", width: 2.2, leafSize: 17),
-            // From the top edge near the icons, down to the header line and along it past the gnome.
-            Vine(points: [p(0.69, -0.01), p(0.725, 0.04), p(0.68, 0.1), p(0.71, 0.15), p(0.78, 0.175),
-                          p(0.86, 0.168), p(0.93, 0.18)],
-                 delay: 0.1, leaves: [0.12, 0.25, 0.38, 0.52, 0.66, 0.82, 0.94], blossoms: [0.74],
-                 width: 1.9, leafSize: 15),
-            Vine(points: [p(0.72, 0.172), p(0.65, 0.18), p(0.58, 0.176), p(0.53, 0.18)],
-                 delay: 0.3, leaves: [0.3, 0.65], width: 1.5, leafSize: 12),
-            // Sprigs off the margins, along the gaps between rows.
-            Vine(points: [p(0.05, 0.355), p(0.15, 0.35), p(0.26, 0.356), p(0.37, 0.346)],
-                 delay: 0.35, leaves: [0.2, 0.5, 0.85], blossoms: [0.65], width: 1.4, leafSize: 13),
-            Vine(points: [p(0.94, 0.255), p(0.82, 0.258), p(0.7, 0.268), p(0.58, 0.276)],
-                 delay: 0.4, leaves: [0.2, 0.45, 0.8], bud: "flower-white", width: 1.4, leafSize: 13),
-            Vine(points: [p(0.945, 0.475), p(0.84, 0.478), p(0.72, 0.486), p(0.62, 0.484)],
-                 delay: 0.5, leaves: [0.25, 0.55, 0.85], bud: "flower-white", width: 1.3, leafSize: 12),
-            Vine(points: [p(0.94, 0.55), p(0.86, 0.546), p(0.78, 0.55)],
-                 delay: 0.6, leaves: [0.35, 0.7], bud: "flower-yellow", width: 1.2, leafSize: 12),
-            Vine(points: [p(0.05, 0.64), p(0.14, 0.645), p(0.24, 0.638), p(0.34, 0.645)],
-                 delay: 0.55, leaves: [0.25, 0.5, 0.75, 0.95], width: 1.4, leafSize: 13),
-        ]
-    }()
+    /// An asymmetric garden in screen coordinates. All stems start outside the canvas, so when
+    /// playback first grows them, they enter the frame instead of sprouting mid-air behind a row.
+    /// Use one seed per real Library visit; a playback restart or list update does not change it.
+    static func library(seed: UInt64) -> [Vine] {
+        var cursor = seed
+        func sample(_ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+            cursor &+= 1
+            return lower + (upper - lower) * Seeded.unit(cursor)
+        }
+        func p(_ u: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: u, y: y) }
+
+        // u measures inward from whichever margin this stem lives on. Width and height radii differ
+        // so the coils read as nearly round on a portrait phone.
+        func curl(_ lead: [CGPoint], right: Bool, angle: CGFloat, turns: CGFloat,
+                  radius: CGFloat, clockwise: Bool) -> [CGPoint] {
+            var result = lead
+            if let join = lead.last {
+                let radiusY = radius * 0.47
+                let x = join.x - radius * cos(angle)
+                let y = join.y - radiusY * sin(angle)
+                let sweep = 2 * CGFloat.pi * turns * (clockwise ? 1 : -1)
+                let steps = 15
+                for index in 1...steps {
+                    let t = CGFloat(index) / CGFloat(steps)
+                    let theta = angle + sweep * t
+                    let taper = 1 - 0.84 * t
+                    result.append(p(x + radius * taper * cos(theta), y + radiusY * taper * sin(theta)))
+                }
+            }
+            return right ? result.map { p(1 - $0.x, $0.y) } : result
+        }
+
+        let tallRight = sample(0, 1) < 0.5
+        var vines: [Vine] = []
+        for right in [false, true] {
+            let tall = right == tallRight
+            let tipY = tall ? sample(0.15, 0.25) : sample(0.30, 0.44)
+            let wobble = sample(0.014, 0.036)
+            let join = p(sample(0.125, 0.160), tipY)
+            let lead = [p(sample(0.025, 0.095), 1.04),
+                        p(0.060 + wobble, 0.87),
+                        p(0.028, 0.73),
+                        p(0.074 + wobble, 0.61),
+                        p(0.038, (0.61 + tipY) / 2),
+                        p(join.x, tipY + 0.066),
+                        join]
+            vines.append(Vine(points: curl(lead, right: right, angle: 0, turns: sample(0.91, 1.20),
+                                           radius: sample(0.043, 0.060), clockwise: false),
+                              delay: tall ? 0 : 0.07,
+                              leaves: [0.11, 0.19, 0.26, 0.33, 0.41, 0.51, 0.60, 0.69, 0.78, 0.86],
+                              blossoms: tall ? [0.44, 0.75] : [0.54],
+                              width: sample(4.4, 5.4), leafSize: sample(17, 21)))
+        }
+
+        // Smaller hooked tendrils enter from the sides, staggered between left and right. Their
+        // varying pitch makes them feel more like botanical growth than a set of row rules.
+        let rightFirst = sample(0, 1) < 0.5
+        let count = sample(0, 1) < 0.52 ? 4 : 3
+        for index in 0..<count {
+            let right = index.isMultiple(of: 2) == rightFirst
+            let rootY = 0.25 + CGFloat(index) * 0.145 + sample(-0.04, 0.04)
+            let pitch = sample(0, 1) < 0.58 ? -CGFloat(1) : 1
+            let join = p(sample(0.112, 0.213), rootY + pitch * sample(0.035, 0.071))
+            let lead = [p(-0.045, rootY), p(0.036, rootY + pitch * 0.005),
+                        p(join.x - 0.040, join.y), join]
+            let turnDown = pitch > 0
+            let angle = turnDown ? -CGFloat.pi / 2 : CGFloat.pi / 2
+            vines.append(Vine(points: curl(lead, right: right, angle: angle,
+                                           turns: sample(0.83, 1.20), radius: sample(0.032, 0.050),
+                                           clockwise: turnDown),
+                              delay: 0.22 + Double(index) * 0.08 + Double(sample(0, 0.06)),
+                              leaves: [0.21, 0.40, 0.57, 0.76],
+                              blossoms: index.isMultiple(of: 2) ? [0.52] : [],
+                              width: sample(2.8, 3.9), leafSize: sample(13, 17)))
+        }
+
+        // A hanging curl keeps the canvas feeling attached above the header, too.
+        let right = sample(0, 1) < 0.7
+        let at = sample(0.115, 0.235)
+        let tip = p(at + sample(0.055, 0.115), sample(0.095, 0.155))
+        let lead = [p(at, -0.055), p(at - 0.024, 0.04), p(tip.x - 0.085, tip.y - 0.035), tip]
+        vines.append(Vine(points: curl(lead, right: right, angle: -CGFloat.pi / 3,
+                                       turns: sample(0.92, 1.17), radius: sample(0.046, 0.060), clockwise: true),
+                          delay: 0.14, leaves: [0.20, 0.37, 0.51, 0.69, 0.82], blossoms: [0.47],
+                          width: sample(3.1, 4.1), leafSize: 16))
+        return vines
+    }
+
 }
 
 /// The hand-drawn line under a Library row (new-mockups/4.png): a little askew, and as the Idle Bloom

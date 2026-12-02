@@ -1,4 +1,5 @@
 import AVFoundation
+import Foundation
 import Observation
 import os
 
@@ -335,6 +336,9 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
 @Observable @MainActor
 final class RecordingStore {
     private(set) var recordings: [Recording] = []
+    private(set) var tags: RecordingTags
+    @ObservationIgnored private let tagDefaults: UserDefaults?
+    private static let tagsKey = "recordingTags-v1"
     private(set) var deleted: [DeletedRecording] = []
     private(set) var hasLoaded = false
     private(set) var loadError: String?
@@ -375,16 +379,20 @@ final class RecordingStore {
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private let log = Logger(subsystem: "com.lukehaney.recorder", category: "store")
 
-    init(files: LibraryFiles, trash: RecentlyDeletedFiles, recovery: RecoveryStore? = nil) {
+    init(files: LibraryFiles, trash: RecentlyDeletedFiles, recovery: RecoveryStore? = nil,
+         tagDefaults: UserDefaults? = nil) {
         self.files = files
         self.trash = trash
         self.recovery = recovery
+        self.tagDefaults = tagDefaults
+        self.tags = tagDefaults?.data(forKey: Self.tagsKey)
+            .flatMap { try? JSONDecoder().decode(RecordingTags.self, from: $0) } ?? RecordingTags()
     }
 
     static func standard(recovery: RecoveryStore) -> RecordingStore {
         RecordingStore(files: LibraryFiles(directory: StorageLocation.libraryDirectory),
                        trash: RecentlyDeletedFiles(directory: StorageLocation.recentlyDeletedDirectory),
-                       recovery: recovery)
+                       recovery: recovery, tagDefaults: .standard)
     }
 
     /// Follows the storage setting (SPEC §5). The caller refreshes afterwards.
@@ -404,6 +412,58 @@ final class RecordingStore {
 
     var pendingTransferCount: Int {
         recordings.filter { $0.availability == .pendingTransfer }.count
+    }
+
+    // MARK: - Recording tags
+
+    func tag(for recording: Recording) -> RecordingTag { tags.tag(for: tagKey(recording.url)) }
+
+    func nameTag(_ id: Int, _ name: String) throws {
+        try tags.rename(id, to: name)
+        saveTags()
+    }
+
+    func assignTag(_ id: Int, to recording: Recording) {
+        guard let current = recordings.first(where: { $0.id == recording.id }) else { return }
+        tags.assign(id, to: tagKey(current.url))
+        saveTags()
+    }
+
+    func setTagShown(_ id: Int, _ shown: Bool) {
+        tags.setShown(id, shown)
+        saveTags()
+    }
+
+    func showAllTags() {
+        tags.showAll()
+        saveTags()
+    }
+
+    private func saveTags() {
+        if let data = try? JSONEncoder().encode(tags) {
+            tagDefaults?.set(data, forKey: Self.tagsKey)
+        }
+    }
+
+    private func tagKey(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path(percentEncoded: false)
+        if let local = relativeTagPath(path, under: recovery?.libraryDirectory ?? StorageLocation.libraryDirectory) {
+            return "local:" + local
+        }
+        if let deleted = relativeTagPath(path, under: trash.directory) {
+            return "trash:" + deleted
+        }
+        return "external:" + path
+    }
+
+    private func relativeTagPath(_ path: String, under folder: URL) -> String? {
+        let folderPath = folder.standardizedFileURL.path(percentEncoded: false)
+        let root = folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
+        return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : nil
+    }
+
+    private func moveTag(from old: URL, to new: URL) {
+        if tags.move(from: tagKey(old), to: tagKey(new)) { saveTags() }
     }
 
     // MARK: - Refresh
@@ -572,6 +632,7 @@ final class RecordingStore {
             try files.rename(file, title: title)
         }.value
 
+        moveTag(from: recording.url, to: newURL)
         let newName = newURL.lastPathComponent
         ids[RecordingFilename.comparisonKey(newName)] = recording.id
         var renamedFile = file
@@ -609,6 +670,8 @@ final class RecordingStore {
         guard let folder = externalFolder, let recovery else { return }
         let report = await Task.detached(priority: .utility) { recovery.transferPending(to: folder) }.value
         for moved in report.moved {
+            moveTag(from: recovery.libraryDirectory.appending(path: moved.localName, directoryHint: .notDirectory),
+                    to: moved.destination)
             let oldKey = "local/" + RecordingFilename.comparisonKey(moved.localName)
             guard let id = ids[oldKey],
                   let index = recordings.firstIndex(where: { $0.id == id }) else { continue }
@@ -683,7 +746,8 @@ final class RecordingStore {
         willRemoveRecording?(recording.id)
         let trash = self.trash
         let url = recording.url
-        _ = try await Task.detached(priority: .userInitiated) { try trash.add(url) }.value
+        let destination = try await Task.detached(priority: .userInitiated) { try trash.add(url) }.value
+        moveTag(from: url, to: destination)
         recordings.removeAll { $0.id == recording.id }
         await refresh()
         await refreshDeleted()
@@ -703,17 +767,20 @@ final class RecordingStore {
     func restore(_ selection: Set<DeletedRecording.ID>) async -> String? {
         let items = deleted.filter { selection.contains($0.id) }
         let trash = self.trash, files = self.files
-        let failures = await Task.detached(priority: .userInitiated) { () -> [String] in
+        let report = await Task.detached(priority: .userInitiated) { () -> ([(URL, URL)], [String]) in
+            var moved: [(URL, URL)] = []
             var failures: [String] = []
             for item in items {
                 do {
-                    try trash.restore(item, to: files)
+                    moved.append((item.file.url, try trash.restore(item, to: files)))
                 } catch {
                     failures.append("\(item.file.filename): \(error.localizedDescription)")
                 }
             }
-            return failures
+            return (moved, failures)
         }.value
+        for (old, new) in report.0 { moveTag(from: old, to: new) }
+        let failures = report.1
         await refreshDeleted()
         await refresh()
         return failures.isEmpty ? nil : "Couldn't restore " + failures.joined(separator: "; ")
@@ -724,17 +791,25 @@ final class RecordingStore {
     func deletePermanently(_ selection: Set<DeletedRecording.ID>) async -> String? {
         let items = deleted.filter { selection.contains($0.id) }
         let trash = self.trash
-        let failures = await Task.detached(priority: .userInitiated) { () -> [String] in
+        let report = await Task.detached(priority: .userInitiated) { () -> ([URL], [String]) in
+            var removed: [URL] = []
             var failures: [String] = []
             for item in items {
                 do {
                     try trash.deletePermanently(item)
+                    removed.append(item.file.url)
                 } catch {
                     failures.append("\(item.file.filename): \(error.localizedDescription)")
                 }
             }
-            return failures
+            return (removed, failures)
         }.value
+        var changed = false
+        for url in report.0 {
+            if tags.forget(tagKey(url)) { changed = true }
+        }
+        if changed { saveTags() }
+        let failures = report.1
         await refreshDeleted()
         return failures.isEmpty ? nil : "Couldn't delete " + failures.joined(separator: "; ")
     }
